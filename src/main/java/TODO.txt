@@ -1,0 +1,33 @@
+
+
+2、最后结果呈现需要有受害者和可疑者，结果表的details要显示对应的受害者，和银行卡号
+
+"accountDetails": {
+		受害者
+    "victimAccounts": [
+      {
+        "accountId": "a_8888",
+        "accountName": "张三",
+        "phoneNumber": "138****8888",（银行卡号）
+        "totalLossAmount": 150000.00,
+        "transactionCount": 5,
+        "firstTransactionTime": "2024-03-15T10:30:00Z",
+        "lastTransactionTime": "2024-03-20T16:45:00Z"
+      }
+    ],
+    	可疑账户
+    "suspiciousAccounts": [
+      {
+        "accountId": "a_9999",
+        "accountName": "李四",
+        "phoneNumber": "139****9999",（银行卡号）
+        "totalReceivedAmount": 150000.00,
+        "transactionCount": 5,
+        "riskScore": 0.95,
+        "firstTransactionTime": "2024-03-15T10:32:00Z",
+        "lastTransactionTime": "2024-03-20T16:47:00Z"
+      }
+    ]
+  }
+
+3、在任务表里面显示交易笔数和总损失金额

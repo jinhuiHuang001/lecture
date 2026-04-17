@@ -1,0 +1,1241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>欺诈检测系统 API 测试工具</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+        
+        .header p {
+            font-size: 1.1em;
+            opacity: 0.9;
+        }
+        
+        .config-section {
+            padding: 30px;
+            background: #f8f9fa;
+            border-bottom: 1px solid #e9ecef;
+        }
+        
+        .config-group {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        
+        .config-item {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        
+        .config-item label {
+            font-weight: 600;
+            color: #495057;
+        }
+        
+        .config-item input {
+            padding: 10px;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+        
+        .config-item input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 0;
+            min-height: 600px;
+        }
+        
+        .api-section {
+            padding: 30px;
+            border-right: 1px solid #e9ecef;
+        }
+        
+        .api-section:last-child {
+            border-right: none;
+        }
+        
+        .section-title {
+            font-size: 1.5em;
+            color: #2c3e50;
+            margin-bottom: 20px;
+            padding-bottom: 10px;
+            border-bottom: 3px solid #667eea;
+        }
+        
+        .api-group {
+            margin-bottom: 30px;
+        }
+        
+        .api-group h3 {
+            color: #495057;
+            margin-bottom: 15px;
+            font-size: 1.2em;
+        }
+        
+        .api-item {
+            background: #f8f9fa;
+            border: 1px solid #e9ecef;
+            border-radius: 8px;
+            margin-bottom: 10px;
+            overflow: hidden;
+            transition: all 0.3s;
+        }
+        
+        .api-item:hover {
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            transform: translateY(-2px);
+        }
+        
+        .api-header {
+            background: #667eea;
+            color: white;
+            padding: 12px 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+        }
+        
+        .api-method {
+            background: #28a745;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 0.8em;
+            font-weight: bold;
+        }
+        
+        .api-method.post {
+            background: #007bff;
+        }
+        
+        .api-method.put {
+            background: #ffc107;
+            color: #000;
+        }
+        
+        .api-method.delete {
+            background: #dc3545;
+        }
+        
+        .api-url {
+            font-family: 'Courier New', monospace;
+            font-size: 0.9em;
+        }
+        
+        .api-body {
+            padding: 15px;
+            display: none;
+        }
+        
+        .api-body.active {
+            display: block;
+        }
+        
+        .form-group {
+            margin-bottom: 15px;
+        }
+        
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 600;
+            color: #495057;
+        }
+        
+        .form-group input,
+        .form-group select,
+        .form-group textarea {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #e9ecef;
+            border-radius: 6px;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+        
+        .form-group input:focus,
+        .form-group select:focus,
+        .form-group textarea:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .form-group textarea {
+            height: 100px;
+            resize: vertical;
+        }
+        
+        .btn {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 600;
+            transition: all 0.3s;
+            width: 100%;
+        }
+        
+        .btn:hover {
+            background: #5a6fd8;
+            transform: translateY(-2px);
+        }
+        
+        .response-section {
+            padding: 30px;
+            background: #f8f9fa;
+        }
+        
+        .response-container {
+            background: #2c3e50;
+            color: #ecf0f1;
+            padding: 20px;
+            border-radius: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            max-height: 400px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+        
+        .response-container.success {
+            border-left: 4px solid #28a745;
+        }
+        
+        .response-container.error {
+            border-left: 4px solid #dc3545;
+        }
+        
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+            color: #667eea;
+        }
+        
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 10px;
+        }
+        
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+        
+        .token-display {
+            background: #e9ecef;
+            padding: 10px;
+            border-radius: 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            word-break: break-all;
+            margin-top: 10px;
+        }
+        
+        @media (max-width: 1200px) {
+            .main-content {
+                grid-template-columns: 1fr 1fr;
+            }
+        }
+        
+        @media (max-width: 768px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+            .api-section {
+                border-right: none;
+                border-bottom: 1px solid #e9ecef;
+            }
+            .config-group {
+                flex-direction: column;
+                align-items: stretch;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🔍 欺诈检测系统 API 测试工具</h1>
+            <p>测试所有API接口的完整工具</p>
+        </div>
+
+        <div class="config-section">
+            <div class="config-group">
+                <div class="config-item">
+                    <label for="baseUrl">服务器地址</label>
+                    <input type="text" id="baseUrl" value="http://47.99.222.139:8081" placeholder="http://47.99.222.139:8081">
+                </div>
+                <div class="config-item">
+                    <label for="username">用户名</label>
+                    <input type="text" id="username" placeholder="输入用户名">
+                </div>
+                <div class="config-item">
+                    <label for="password">密码</label>
+                    <input type="password" id="password" placeholder="输入密码">
+                </div>
+                <div class="config-item">
+                    <button class="btn" onclick="login()" style="width: auto; padding: 10px 20px;">登录获取Token</button>
+                </div>
+            </div>
+            <div id="tokenDisplay" class="token-display" style="display: none;">
+                <strong>当前Token:</strong> <span id="currentToken"></span>
+            </div>
+        </div>
+
+        <div class="main-content">
+            <div class="api-section">
+                <h2 class="section-title">🔐 认证 & 👤 用户管理</h2>
+
+                <div class="api-group">
+                    <h3>认证接口</h3>
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method post">POST</span>
+                                <span class="api-url">/api/auth/register</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>用户名</label>
+                                <input type="text" id="reg_username" placeholder="用户名">
+                            </div>
+                            <div class="form-group">
+                                <label>密码</label>
+                                <input type="password" id="reg_password" placeholder="密码">
+                            </div>
+                            <div class="form-group">
+                                <label>邮箱</label>
+                                <input type="email" id="reg_email" placeholder="邮箱">
+                            </div>
+                            <button class="btn" onclick="testApi('POST', '/api/auth/register', getRegisterData())">测试注册</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method post">POST</span>
+                                <span class="api-url">/api/auth/login</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>用户名</label>
+                                <input type="text" id="login_username" placeholder="用户名">
+                            </div>
+                            <div class="form-group">
+                                <label>密码</label>
+                                <input type="password" id="login_password" placeholder="密码">
+                            </div>
+                            <button class="btn" onclick="testApi('POST', '/api/auth/login', getLoginData())">测试登录</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="api-group">
+                    <h3>用户管理</h3>
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method post">POST</span>
+                                <span class="api-url">/api/user</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>用户名</label>
+                                <input type="text" id="user_username" placeholder="用户名">
+                            </div>
+                            <div class="form-group">
+                                <label>密码</label>
+                                <input type="password" id="user_password" placeholder="密码">
+                            </div>
+                            <div class="form-group">
+                                <label>邮箱</label>
+                                <input type="email" id="user_email" placeholder="邮箱">
+                            </div>
+                            <button class="btn" onclick="testApi('POST', '/api/user', getUserData())">创建用户</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method">GET</span>
+                                <span class="api-url">/api/user</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <button class="btn" onclick="testApi('GET', '/api/user')">获取所有用户</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method">GET</span>
+                                <span class="api-url">/api/user/{id}</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>用户ID</label>
+                                <input type="number" id="user_id" placeholder="用户ID">
+                            </div>
+                            <button class="btn" onclick="testApi('GET', '/api/user/' + document.getElementById('user_id').value)">获取用户</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="api-section">
+                <h2 class="section-title">📊 指标 & 🎯 任务管理</h2>
+
+                <div class="api-group">
+                    <h3>指标管理</h3>
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method post">POST</span>
+                                <span class="api-url">/api/fraud/indicators</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>指标ID</label>
+                                <input type="text" id="ind_id" placeholder="指标ID">
+                            </div>
+                            <div class="form-group">
+                                <label>指标名称</label>
+                                <input type="text" id="ind_name" placeholder="指标名称">
+                            </div>
+                            <div class="form-group">
+                                <label>描述</label>
+                                <textarea id="ind_description" placeholder="指标描述"></textarea>
+                            </div>
+                            <div class="form-group">
+                                <label>是否启用</label>
+                                <select id="ind_enabled">
+                                    <option value="true">启用</option>
+                                    <option value="false">禁用</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>主体类型</label>
+                                <input type="text" id="ind_subjectType" placeholder="主体类型">
+                            </div>
+                            <div class="form-group">
+                                <label>回溯值</label>
+                                <input type="number" id="ind_lookbackValue" placeholder="回溯值">
+                            </div>
+                            <div class="form-group">
+                                <label>回溯单位</label>
+                                <input type="text" id="ind_lookbackUnit" placeholder="回溯单位">
+                            </div>
+                            <div class="form-group">
+                                <label>指标类型</label>
+                                <input type="text" id="ind_type" placeholder="指标类型">
+                            </div>
+                            <div class="form-group">
+                                <label>触发事件</label>
+                                <input type="text" id="ind_triggerEvent" placeholder="触发事件">
+                            </div>
+                            <div class="form-group">
+                                <label>触发条件字段</label>
+                                <input type="text" id="ind_triggerConditionsField" placeholder="触发条件字段">
+                            </div>
+                            <div class="form-group">
+                                <label>触发条件运算符</label>
+                                <input type="text" id="ind_triggerConditionsOperator" placeholder="触发条件运算符">
+                            </div>
+                            <div class="form-group">
+                                <label>触发条件值</label>
+                                <input type="number" id="ind_triggerConditionsValue" placeholder="触发条件值">
+                            </div>
+                            <div class="form-group">
+                                <label>触发窗口值</label>
+                                <input type="number" id="ind_triggerWindowValue" placeholder="触发窗口值">
+                            </div>
+                            <div class="form-group">
+                                <label>触发窗口单位</label>
+                                <input type="text" id="ind_triggerWindowUnit" placeholder="触发窗口单位">
+                            </div>
+                            <div class="form-group">
+                                <label>目标事件</label>
+                                <input type="text" id="ind_targetEvent" placeholder="目标事件">
+                            </div>
+                            <div class="form-group">
+                                <label>目标条件字段</label>
+                                <input type="text" id="ind_targetConditionsField" placeholder="目标条件字段">
+                            </div>
+                            <div class="form-group">
+                                <label>目标条件运算符</label>
+                                <input type="text" id="ind_targetConditionsOperator" placeholder="目标条件运算符">
+                            </div>
+                            <div class="form-group">
+                                <label>目标条件值</label>
+                                <input type="number" id="ind_targetConditionsValue" placeholder="目标条件值">
+                            </div>
+                            <div class="form-group">
+                                <label>检测方法</label>
+                                <input type="text" id="ind_method" placeholder="检测方法">
+                            </div>
+                            <div class="form-group">
+                                <label>去重依据字段</label>
+                                <input type="text" id="ind_deduplocateBy" placeholder="去重依据字段">
+                            </div>
+                            <button class="btn" onclick="testApi('POST', '/api/fraud/indicators', getIndicatorData())">创建指标</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method">GET</span>
+                                <span class="api-url">/api/fraud/indicators</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <button class="btn" onclick="testApi('GET', '/api/fraud/indicators')">获取所有指标</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method">GET</span>
+                                <span class="api-url">/api/fraud/indicators/{id}</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>指标ID</label>
+                                <input type="text" id="get_ind_id" placeholder="指标ID">
+                            </div>
+                            <button class="btn" onclick="testApi('GET', '/api/fraud/indicators/' + document.getElementById('get_ind_id').value)">获取指标</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method put">PUT</span>
+                                <span class="api-url">/api/fraud/indicators/{id}</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>指标ID</label>
+                                <input type="text" id="update_ind_id" placeholder="指标ID">
+                            </div>
+                            <div class="form-group">
+                                <label>指标名称</label>
+                                <input type="text" id="update_ind_name" placeholder="指标名称">
+                            </div>
+                            <div class="form-group">
+                                <label>描述</label>
+                                <textarea id="update_ind_description" placeholder="指标描述"></textarea>
+                            </div>
+                            <div class="form-group">
+                                <label>是否启用</label>
+                                <select id="update_ind_enabled">
+                                    <option value="true">启用</option>
+                                    <option value="false">禁用</option>
+                                </select>
+                            </div>
+                            <button class="btn" onclick="testApi('PUT', '/api/fraud/indicators/' + document.getElementById('update_ind_id').value, getUpdateIndicatorData())">更新指标</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method delete">DELETE</span>
+                                <span class="api-url">/api/fraud/indicators/{id}</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>指标ID</label>
+                                <input type="text" id="delete_ind_id" placeholder="指标ID">
+                            </div>
+                            <button class="btn" onclick="testApi('DELETE', '/api/fraud/indicators/' + document.getElementById('delete_ind_id').value)">删除指标</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="api-group">
+                    <h3>任务管理</h3>
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method post">POST</span>
+                                <span class="api-url">/api/fraud/tasks</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>任务ID</label>
+                                <input type="text" id="task_id" placeholder="任务ID">
+                            </div>
+                            <div class="form-group">
+                                <label>任务名称</label>
+                                <input type="text" id="task_name" placeholder="任务名称">
+                            </div>
+                            <div class="form-group">
+                                <label>创建者</label>
+                                <input type="text" id="task_creator" placeholder="创建者">
+                            </div>
+                            <div class="form-group">
+                                <label>创建时间</label>
+                                <input type="datetime-local" id="task_createTime" placeholder="创建时间">
+                            </div>
+                            <div class="form-group">
+                                <label>开始时间</label>
+                                <input type="datetime-local" id="task_startTime" placeholder="开始时间">
+                            </div>
+                            <div class="form-group">
+                                <label>结束时间</label>
+                                <input type="datetime-local" id="task_endTime" placeholder="结束时间">
+                            </div>
+                            <div class="form-group">
+                                <label>状态</label>
+                                <select id="task_status">
+                                    <option value="PENDING" selected>待处理</option>
+                                    <option value="RUNNING">运行中</option>
+                                    <option value="COMPLETED">已完成</option>
+                                    <option value="FAILED">失败</option>
+                                    <option value="CANCELLED">已取消</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>优先级</label>
+                                <select id="task_priority">
+                                    <option value="LOW">低</option>
+                                    <option value="MEDIUM" selected>中</option>
+                                    <option value="HIGH">高</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>进度 (0.0-1.0)</label>
+                                <input type="number" id="task_progress" min="0" max="1" step="0.01" placeholder="进度">
+                            </div>
+                            <div class="form-group">
+                                <label>结果数量</label>
+                                <input type="number" id="task_resultCount" placeholder="结果数量">
+                            </div>
+                            <div class="form-group">
+                                <label>交易数量</label>
+                                <input type="number" id="task_transferCount" placeholder="交易数量">
+                            </div>
+                            <div class="form-group">
+                                <label>总金额</label>
+                                <input type="number" id="task_totalAmount" step="0.01" placeholder="总金额">
+                            </div>
+                            <div class="form-group">
+                                <label>规则表达式</label>
+                                <textarea id="task_ruleExpression" placeholder="规则表达式，如：amount > 10000 AND frequency > 5"></textarea>
+                            </div>
+                            <button class="btn" onclick="testApi('POST', '/api/fraud/tasks', getTaskData())">创建任务</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method">GET</span>
+                                <span class="api-url">/api/fraud/tasks</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <button class="btn" onclick="testApi('GET', '/api/fraud/tasks')">获取所有任务</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method post">POST</span>
+                                <span class="api-url">/api/fraud/tasks/{id}/start</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>任务ID</label>
+                                <input type="text" id="start_task_id" placeholder="任务ID">
+                            </div>
+                            <button class="btn" onclick="testApi('POST', '/api/fraud/tasks/' + document.getElementById('start_task_id').value + '/start')">启动任务</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method post">POST</span>
+                                <span class="api-url">/api/fraud/tasks/{id}/stop</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>任务ID</label>
+                                <input type="text" id="stop_task_id" placeholder="任务ID">
+                            </div>
+                            <button class="btn" onclick="testApi('POST', '/api/fraud/tasks/' + document.getElementById('stop_task_id').value + '/stop')">停止任务</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method">GET</span>
+                                <span class="api-url">/api/fraud/tasks/{id}</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>任务ID</label>
+                                <input type="text" id="get_task_id" placeholder="任务ID">
+                            </div>
+                            <button class="btn" onclick="testApi('GET', '/api/fraud/tasks/' + document.getElementById('get_task_id').value)">获取任务</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method put">PUT</span>
+                                <span class="api-url">/api/fraud/tasks/{id}</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>任务ID</label>
+                                <input type="text" id="update_task_id" placeholder="任务ID">
+                            </div>
+                            <div class="form-group">
+                                <label>任务名称</label>
+                                <input type="text" id="update_task_name" placeholder="任务名称">
+                            </div>
+                            <div class="form-group">
+                                <label>状态</label>
+                                <select id="update_task_status">
+                                    <option value="PENDING">待处理</option>
+                                    <option value="RUNNING">运行中</option>
+                                    <option value="COMPLETED">已完成</option>
+                                    <option value="FAILED">失败</option>
+                                    <option value="CANCELLED">已取消</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>优先级</label>
+                                <select id="update_task_priority">
+                                    <option value="LOW">低</option>
+                                    <option value="MEDIUM">中</option>
+                                    <option value="HIGH">高</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>规则表达式</label>
+                                <textarea id="update_task_ruleExpression" placeholder="规则表达式，如：amount > 10000 AND frequency > 5"></textarea>
+                            </div>
+                            <button class="btn" onclick="testApi('PUT', '/api/fraud/tasks/' + document.getElementById('update_task_id').value, getUpdateTaskData())">更新任务</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method delete">DELETE</span>
+                                <span class="api-url">/api/fraud/tasks/{id}</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>任务ID</label>
+                                <input type="text" id="delete_task_id" placeholder="任务ID">
+                            </div>
+                            <button class="btn" onclick="testApi('DELETE', '/api/fraud/tasks/' + document.getElementById('delete_task_id').value)">删除任务</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="api-section">
+                <h2 class="section-title">📈 结果管理</h2>
+
+                <div class="api-group">
+                    <h3>Spark任务管理</h3>
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method post">POST</span>
+                                <span class="api-url">/api/fraud/results/{taskId}/start</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>任务ID</label>
+                                <input type="text" id="spark_task_id" placeholder="任务ID">
+                            </div>
+                            <div class="form-group">
+                                <label>规则ID</label>
+                                <input type="text" id="spark_rule_id" placeholder="规则ID">
+                            </div>
+                            <button class="btn" onclick="testApi('POST', '/api/fraud/results/' + document.getElementById('spark_task_id').value + '/start', getSparkStartData())">启动Spark任务</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method post">POST</span>
+                                <span class="api-url">/api/fraud/results/{taskId}/stop</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>任务ID</label>
+                                <input type="text" id="spark_stop_task_id" placeholder="任务ID">
+                            </div>
+                            <button class="btn" onclick="testApi('POST', '/api/fraud/results/' + document.getElementById('spark_stop_task_id').value + '/stop')">停止Spark任务</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method">GET</span>
+                                <span class="api-url">/api/fraud/results/{taskId}/status</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>任务ID</label>
+                                <input type="text" id="spark_status_task_id" placeholder="任务ID">
+                            </div>
+                            <button class="btn" onclick="testApi('GET', '/api/fraud/results/' + document.getElementById('spark_status_task_id').value + '/status')">查询任务状态</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="api-group">
+                    <h3>结果管理</h3>
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method post">POST</span>
+                                <span class="api-url">/api/fraud/results</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>结果ID</label>
+                                <input type="text" id="result_id" placeholder="结果ID">
+                            </div>
+                            <div class="form-group">
+                                <label>任务ID</label>
+                                <input type="text" id="result_taskId" placeholder="任务ID">
+                            </div>
+                            <div class="form-group">
+                                <label>结果数据 (JSON)</label>
+                                <textarea id="result_data" placeholder='{"fraudScore": 0.85, "riskLevel": "HIGH"}'></textarea>
+                            </div>
+                            <button class="btn" onclick="testApi('POST', '/api/fraud/results', getResultData())">创建结果</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method">GET</span>
+                                <span class="api-url">/api/fraud/results</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <button class="btn" onclick="testApi('GET', '/api/fraud/results')">获取所有结果</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method">GET</span>
+                                <span class="api-url">/api/fraud/results/{id}</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>结果ID</label>
+                                <input type="text" id="get_result_id" placeholder="结果ID">
+                            </div>
+                            <button class="btn" onclick="testApi('GET', '/api/fraud/results/' + document.getElementById('get_result_id').value)">获取结果</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method put">PUT</span>
+                                <span class="api-url">/api/fraud/results/{id}</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>结果ID</label>
+                                <input type="text" id="update_result_id" placeholder="结果ID">
+                            </div>
+                            <div class="form-group">
+                                <label>任务ID</label>
+                                <input type="text" id="update_result_taskId" placeholder="任务ID">
+                            </div>
+                            <div class="form-group">
+                                <label>结果数据 (JSON)</label>
+                                <textarea id="update_result_data" placeholder='{"fraudScore": 0.85, "riskLevel": "HIGH"}'></textarea>
+                            </div>
+                            <button class="btn" onclick="testApi('PUT', '/api/fraud/results/' + document.getElementById('update_result_id').value, getUpdateResultData())">更新结果</button>
+                        </div>
+                    </div>
+
+                    <div class="api-item">
+                        <div class="api-header" onclick="toggleApiBody(this)">
+                            <div>
+                                <span class="api-method delete">DELETE</span>
+                                <span class="api-url">/api/fraud/results/{id}</span>
+                            </div>
+                        </div>
+                        <div class="api-body">
+                            <div class="form-group">
+                                <label>结果ID</label>
+                                <input type="text" id="delete_result_id" placeholder="结果ID">
+                            </div>
+                            <button class="btn" onclick="testApi('DELETE', '/api/fraud/results/' + document.getElementById('delete_result_id').value)">删除结果</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="response-section">
+            <h2 class="section-title">📋 API 响应结果</h2>
+            <div class="loading" id="loading">
+                <div class="spinner"></div>
+                <div>正在请求...</div>
+            </div>
+            <div class="response-container" id="responseContainer">
+                点击上方的API按钮来测试接口，响应结果将显示在这里...
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentToken = '';
+
+        function toggleApiBody(header) {
+            const body = header.nextElementSibling;
+            body.classList.toggle('active');
+        }
+
+        function getBaseUrl() {
+            return document.getElementById('baseUrl').value || 'http://47.99.222.139:8081';
+        }
+
+        function getHeaders() {
+            const headers = {
+                'Content-Type': 'application/json'
+            };
+            if (currentToken) {
+                headers['Authorization'] = `Bearer ${currentToken}`;
+            }
+            return headers;
+        }
+
+        function getRegisterData() {
+            return {
+                username: document.getElementById('reg_username').value,
+                password: document.getElementById('reg_password').value,
+                email: document.getElementById('reg_email').value
+            };
+        }
+
+        function getLoginData() {
+            return {
+                username: document.getElementById('login_username').value,
+                password: document.getElementById('login_password').value
+            };
+        }
+
+        function getUserData() {
+            return {
+                username: document.getElementById('user_username').value,
+                password: document.getElementById('user_password').value,
+                email: document.getElementById('user_email').value
+            };
+        }
+
+        function getIndicatorData() {
+            return {
+                id: document.getElementById('ind_id').value,
+                name: document.getElementById('ind_name').value,
+                description: document.getElementById('ind_description').value,
+                enabled: document.getElementById('ind_enabled').value,
+                subjectType: document.getElementById('ind_subjectType').value,
+                lookbackValue: document.getElementById('ind_lookbackValue').value ? parseInt(document.getElementById('ind_lookbackValue').value) : null,
+                lookbackUnit: document.getElementById('ind_lookbackUnit').value,
+                type: document.getElementById('ind_type').value,
+                triggerEvent: document.getElementById('ind_triggerEvent').value,
+                triggerConditionsField: document.getElementById('ind_triggerConditionsField').value,
+                triggerConditionsOperator: document.getElementById('ind_triggerConditionsOperator').value,
+                triggerConditionsValue: document.getElementById('ind_triggerConditionsValue').value ? parseInt(document.getElementById('ind_triggerConditionsValue').value) : null,
+                triggerWindowValue: document.getElementById('ind_triggerWindowValue').value ? parseInt(document.getElementById('ind_triggerWindowValue').value) : null,
+                triggerWindowUnit: document.getElementById('ind_triggerWindowUnit').value,
+                targetEvent: document.getElementById('ind_targetEvent').value,
+                targetConditionsField: document.getElementById('ind_targetConditionsField').value,
+                targetConditionsOperator: document.getElementById('ind_targetConditionsOperator').value,
+                targetConditionsValue: document.getElementById('ind_targetConditionsValue').value ? parseInt(document.getElementById('ind_targetConditionsValue').value) : null,
+                method: document.getElementById('ind_method').value,
+                deduplocateBy: document.getElementById('ind_deduplocateBy').value
+            };
+        }
+
+        function getUpdateIndicatorData() {
+            return {
+                name: document.getElementById('update_ind_name').value,
+                description: document.getElementById('update_ind_description').value,
+                enabled: document.getElementById('update_ind_enabled').value
+            };
+        }
+
+        function getUpdateTaskData() {
+            return {
+                name: document.getElementById('update_task_name').value,
+                status: document.getElementById('update_task_status').value,
+                priority: document.getElementById('update_task_priority').value,
+                ruleExpression: document.getElementById('update_task_ruleExpression').value
+            };
+        }
+
+        function getResultData() {
+            return {
+                id: document.getElementById('result_id').value,
+                taskId: document.getElementById('result_taskId').value,
+                data: document.getElementById('result_data').value
+            };
+        }
+
+        function getUpdateResultData() {
+            return {
+                taskId: document.getElementById('update_result_taskId').value,
+                data: document.getElementById('update_result_data').value
+            };
+        }
+
+        function getSparkStartData() {
+            return {
+                ruleID: document.getElementById('spark_rule_id').value
+            };
+        }
+
+
+        function getTaskData() {
+            return {
+                id: document.getElementById('task_id').value,
+                name: document.getElementById('task_name').value,
+                creator: document.getElementById('task_creator').value,
+                createTime: document.getElementById('task_createTime').value ? new Date(document.getElementById('task_createTime').value).toISOString() : null,
+                startTime: document.getElementById('task_startTime').value ? new Date(document.getElementById('task_startTime').value).toISOString() : null,
+                endTime: document.getElementById('task_endTime').value ? new Date(document.getElementById('task_endTime').value).toISOString() : null,
+                status: document.getElementById('task_status').value,
+                priority: document.getElementById('task_priority').value,
+                progress: document.getElementById('task_progress').value ? parseFloat(document.getElementById('task_progress').value) : null,
+                resultCount: document.getElementById('task_resultCount').value ? parseInt(document.getElementById('task_resultCount').value) : null,
+                transferCount: document.getElementById('task_transferCount').value ? parseInt(document.getElementById('task_transferCount').value) : null,
+                totalAmount: document.getElementById('task_totalAmount').value ? parseFloat(document.getElementById('task_totalAmount').value) : null,
+                ruleExpression: document.getElementById('task_ruleExpression').value
+            };
+        }
+
+        async function testApi(method, endpoint, data = null) {
+            const loading = document.getElementById('loading');
+            const responseContainer = document.getElementById('responseContainer');
+
+            loading.style.display = 'block';
+            responseContainer.textContent = '';
+
+            try {
+                const url = getBaseUrl() + endpoint;
+                const options = {
+                    method: method,
+                    headers: getHeaders()
+                };
+
+                if (data && (method === 'POST' || method === 'PUT')) {
+                    options.body = JSON.stringify(data);
+                }
+
+                const response = await fetch(url, options);
+                const responseText = await response.text();
+
+                let responseData;
+                try {
+                    responseData = JSON.parse(responseText);
+                } catch (e) {
+                    responseData = responseText;
+                }
+
+                const result = {
+                    status: response.status,
+                    statusText: response.statusText,
+                    headers: Object.fromEntries(response.headers.entries()),
+                    data: responseData
+                };
+
+                responseContainer.textContent = JSON.stringify(result, null, 2);
+                responseContainer.className = response.ok ? 'response-container success' : 'response-container error';
+
+                // 如果是登录请求且成功，保存token
+                if (endpoint === '/api/auth/login' && response.ok && responseData.data) {
+                    currentToken = responseData.data;
+                    document.getElementById('currentToken').textContent = currentToken;
+                    document.getElementById('tokenDisplay').style.display = 'block';
+                }
+
+            } catch (error) {
+                responseContainer.textContent = `请求失败: ${error.message}`;
+                responseContainer.className = 'response-container error';
+            } finally {
+                loading.style.display = 'none';
+            }
+        }
+
+        async function login() {
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+
+            if (!username || !password) {
+                alert('请输入用户名和密码');
+                return;
+            }
+
+            // 设置登录表单的值
+            document.getElementById('login_username').value = username;
+            document.getElementById('login_password').value = password;
+
+            // 执行登录
+            await testApi('POST', '/api/auth/login', {
+                username,
+                password
+            });
+        }
+
+        // 页面加载时自动填充一些示例数据
+        window.onload = function() {
+            // 填充一些示例数据
+            document.getElementById('reg_username').value = 'testuser';
+            document.getElementById('reg_password').value = 'password123';
+            document.getElementById('reg_email').value = 'test@example.com';
+
+            // 指标示例数据
+            document.getElementById('ind_id').value = 'ind_' + Date.now();
+            document.getElementById('ind_name').value = '高频交易检测指标';
+            document.getElementById('ind_description').value = '检测用户高频交易行为的指标';
+            document.getElementById('ind_subjectType').value = 'USER';
+            document.getElementById('ind_lookbackValue').value = '24';
+            document.getElementById('ind_lookbackUnit').value = 'HOUR';
+            document.getElementById('ind_type').value = 'FREQUENCY';
+            document.getElementById('ind_triggerEvent').value = 'TRANSACTION';
+            document.getElementById('ind_triggerConditionsField').value = 'amount';
+            document.getElementById('ind_triggerConditionsOperator').value = '>';
+            document.getElementById('ind_triggerConditionsValue').value = '1000';
+            document.getElementById('ind_triggerWindowValue').value = '1';
+            document.getElementById('ind_triggerWindowUnit').value = 'HOUR';
+            document.getElementById('ind_targetEvent').value = 'TRANSACTION';
+            document.getElementById('ind_targetConditionsField').value = 'count';
+            document.getElementById('ind_targetConditionsOperator').value = '>';
+            document.getElementById('ind_targetConditionsValue').value = '10';
+            document.getElementById('ind_method').value = 'COUNT';
+            document.getElementById('ind_deduplocateBy').value = 'transaction_id';
+
+            // 任务示例数据
+            document.getElementById('task_id').value = 'task_' + Date.now();
+            document.getElementById('task_name').value = '每日欺诈检测任务';
+            document.getElementById('task_creator').value = 'admin';
+            document.getElementById('task_progress').value = '0.0';
+            document.getElementById('task_resultCount').value = '0';
+            document.getElementById('task_transferCount').value = '0';
+            document.getElementById('task_totalAmount').value = '0.0';
+            document.getElementById('task_ruleExpression').value = 'amount > 10000 AND frequency > 5';
+
+            // 结果示例数据
+            document.getElementById('result_id').value = 'result_' + Date.now();
+            document.getElementById('result_taskId').value = 'task_' + Date.now();
+            document.getElementById('result_data').value = '{"fraudScore": 0.85, "riskLevel": "HIGH", "detectedPatterns": ["高频交易", "异常金额"], "confidence": 0.92}';
+
+            // Spark任务示例数据
+            document.getElementById('spark_task_id').value = 'task-001';
+            document.getElementById('spark_rule_id').value = 'rule-001';
+            document.getElementById('spark_stop_task_id').value = 'task-001';
+            document.getElementById('spark_status_task_id').value = 'task-001';
+        };
+    </script>
+</body>

@@ -1,0 +1,9 @@
+可扩展点（你后续可能会用得上）
+
+1、在 MetricCalculator 里加更多 control（比如：设备数、不同 IP 数、登录后 X 分钟内转账次数等）。
+
+2、给 RuleEvents 增加更多审计字段（计算时间、样本量、阈值快照等）。
+
+3、支持复合指标（先在 MetricEvents 增加一个 expression 字段，允许 A = count(出账) + count(入账) 这类表达式，再递归计算）。
+
+4、AtomUtils 目前用正则抽原子子句，已经够用；如果要支持复杂嵌套提取结构，可复用你 Expression.Parser 的 token 列表做一个 AST

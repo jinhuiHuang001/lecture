@@ -1,0 +1,183 @@
+-- 1) 登录事件
+CREATE TABLE IF NOT EXISTS login_events (
+  login_id       UUID,
+  account_id     String,
+  device         String,
+  login_time     DateTime,
+  login_ip       IPv4,
+  is_success     UInt8
+) ENGINE = MergeTree()
+PARTITION BY toYYYYMMDD(login_time)
+ORDER BY (account_id, login_time);
+
+
+-- 2) 转账事件
+CREATE TABLE IF NOT EXISTS transfer_events (
+  transfer_id        UUID,
+  payer_account_id   String,
+  payee_account_id   String,
+  transfer_amount    Decimal(18, 2),
+  transfer_time      DateTime('Asia/Shanghai')
+) ENGINE = MergeTree()
+PARTITION BY toYYYYMMDD(transfer_time)
+ORDER BY (payer_account_id, payee_account_id, transfer_time);
+
+
+-- 3) 指标定义（后端写入）
+CREATE TABLE IF NOT EXISTS MetricEvents (
+  code         String,           -- 指标编码：A/B/C...
+  granularity  String,           -- 粒度（账号|设备|IP）(Account|Device|IP)
+  control      String,           -- 操作（入账|出账|累计金额|登录）(Deposit|Withdraw|Accumulated|Login_default|Login_success|Login_to_Transfer|Transfer_to_Transfer)
+  outputType   String,           -- 输出（count|sum|avg|max|min|value）(value直接返回transfer_amount本身)
+  days         Int32,            -- 窗口（天）
+  hours        Int32,            -- 窗口（小时）
+  minutes      Int32,            -- 窗口（分钟）
+  logic        String,           -- 注释
+  amount       Decimal(38, 2)    -- 金额阈值（用于过滤转账金额）
+) ENGINE = MergeTree()
+ORDER BY (code);
+
+code->code
+granularity->granularity
+control->transaction_type
+outputType->output_type
+days->
+minutes->
+hours->
+logic->logic
+
+
+
+-- 4) 子规则表（只存最小原子规则的执行结果）
+CREATE TABLE IF NOT EXISTS RuleEvents (
+  RuleID          String,     -- 子规则ID：建议 ruleId#规范化子句，如 t-001#A>0
+  RuleExpression  String,     -- 原子表达式，如 "A > 0"
+  indicators      String,     -- 涉及指标（JSON或逗号分隔，这里放单个：A）
+  payer_accounts  String,     -- 付款账户结果（JSON数组）
+  payee_accounts  String,     -- 可疑收款账户（如有则填，示例不计算可留空 "[]")
+  CreateTime      DateTime('Asia/Shanghai')
+) ENGINE = MergeTree()
+ORDER BY (CreateTime);
+
+
+-- 5) 最终规则结果表
+CREATE TABLE IF NOT EXISTS RuleFinalResults (
+  RuleID           String,
+  RuleExpression   String,
+  triggered_accounts String,   -- 最终触发的账户JSON数组
+  RunTime          DateTime('Asia/Shanghai')
+) ENGINE = MergeTree()
+ORDER BY (RunTime);
+
+
+-- 后端指标表
+create table fraud_indicators
+(
+    id                 varchar(36)  not null
+        primary key,
+    api_id             varchar(50)  null,
+    code               varchar(50)  not null,
+    create_time        datetime(6)  null,
+    data_type          varchar(50)  null,
+    granularity        varchar(50)  null,
+    indicator_type     varchar(50)  null,
+    logic              text         null,
+    name               varchar(100) not null,
+    output_type        varchar(50)  null,
+    parameters         text         null,
+    reference_count    int          null,
+    sensitivity        varchar(20)  null,
+    sql_template       text         null,
+    status             varchar(20)  null,
+    threshold_operator varchar(10)  null,
+    threshold_value    double       null,
+    time_preset        varchar(50)  null,
+    time_unit          varchar(20)  null,
+    time_value         varchar(50)  null,
+    time_window        varchar(50)  null,
+    transaction_type   varchar(50)  null,
+    unit               varchar(50)  null,
+    update_time        datetime(6)  null,
+    updated_by         varchar(50)  null,
+    version            varchar(20)  null,
+    constraint UK_df7o3p6cmk7plsqmjcsq92db8
+        unique (code)
+);
+
+--后端结果表
+create table fraud_tasks
+(
+    id               varchar(36)  not null
+        primary key,
+    create_time      datetime(6)  null,
+    creator          varchar(50)  null,
+    data_range_end   date         null,
+    data_range_start date         null,
+    description      text         null,
+    end_time         datetime(6)  null,
+    name             varchar(100) not null,
+    priority         varchar(20)  null,
+    progress         int          null,
+    result_count     int          null,
+    start_time       datetime(6)  null,
+    status           varchar(20)  null
+);
+
+create table fraud_results
+(
+    id           varchar(36)  not null
+        primary key,
+    account_id   varchar(50)  null,
+    account_name varchar(100) null,
+    create_time  datetime(6)  null,
+    details      json         null,
+    risk_level   varchar(20)  null,
+    risk_score   double       null,
+    task_id      varchar(36)  not null,
+    constraint FKayxalxp4hb581s68u6wvra57u
+        foreign key (task_id) references fraud_tasks (id)
+);
+
+
+
+
+后端表的修改：
+CREATE TABLE fraud_results (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    task_id VARCHAR(36) NOT NULL,
+    create_time DATETIME NOT NULL,
+    rule_id VARCHAR(255) NOT NULL,
+    details JSON,
+    risk_level varchar(20) NULL,
+    risk_score double NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_task_id
+        FOREIGN KEY (task_id) REFERENCES fraud_tasks (id)
+);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

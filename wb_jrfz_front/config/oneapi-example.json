@@ -1,0 +1,1839 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "金融电诈数据追查系统 API",
+    "version": "1.0.0",
+    "description": "金融电诈数据追查系统的API接口文档"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080/",
+      "description": "本地开发环境"
+    },
+    {
+      "url": "http://47.99.222.139:8081/",
+      "description": "生产环境"
+    }
+  ],
+  "paths": {
+    "/api/auth/login": {
+      "post": {
+        "tags": ["认证管理"],
+        "description": "用户登录",
+        "operationId": "login",
+        "requestBody": {
+          "description": "登录参数",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginParams"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "登录成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": ["认证管理"],
+        "description": "用户登出",
+        "operationId": "logout",
+        "responses": {
+          "200": {
+            "description": "登出成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/currentUser": {
+      "get": {
+        "tags": ["认证管理"],
+        "description": "获取当前用户信息",
+        "operationId": "getCurrentUser",
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUser"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未授权",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fraud/indicators": {
+      "get": {
+        "tags": ["反欺诈指标"],
+        "description": "获取反欺诈指标列表",
+        "operationId": "getIndicators",
+        "parameters": [
+          {
+            "name": "current",
+            "in": "query",
+            "description": "当前页码",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "每页数量",
+            "schema": {
+              "type": "integer",
+              "default": 10
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "指标名称（模糊搜索）",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "状态筛选",
+            "schema": {
+              "type": "string",
+              "enum": ["active", "inactive"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndicatorList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["反欺诈指标"],
+        "description": "创建反欺诈指标",
+        "operationId": "createIndicator",
+        "requestBody": {
+          "description": "指标信息",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndicatorCreateParams"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndicatorItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fraud/indicators/{id}": {
+      "get": {
+        "tags": ["反欺诈指标"],
+        "description": "获取指标详情",
+        "operationId": "getIndicatorById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "指标ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndicatorItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "指标不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["反欺诈指标"],
+        "description": "更新指标",
+        "operationId": "updateIndicator",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "指标ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "更新的指标信息",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndicatorUpdateParams"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndicatorItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "指标不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["反欺诈指标"],
+        "description": "删除指标",
+        "operationId": "deleteIndicator",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "指标ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "指标不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fraud/rules": {
+      "get": {
+        "tags": ["反欺诈规则"],
+        "description": "获取反欺诈规则列表",
+        "operationId": "getRules",
+        "parameters": [
+          {
+            "name": "current",
+            "in": "query",
+            "description": "当前页码",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "每页数量",
+            "schema": {
+              "type": "integer",
+              "default": 10
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "规则名称（模糊搜索）",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "状态筛选",
+            "schema": {
+              "type": "string",
+              "enum": ["active", "inactive"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["反欺诈规则"],
+        "description": "创建反欺诈规则",
+        "operationId": "createRule",
+        "requestBody": {
+          "description": "规则信息",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleCreateParams"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fraud/rules/{id}": {
+      "get": {
+        "tags": ["反欺诈规则"],
+        "description": "获取规则详情",
+        "operationId": "getRuleById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "规则ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleItem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["反欺诈规则"],
+        "description": "更新规则",
+        "operationId": "updateRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "规则ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "更新的规则信息",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleUpdateParams"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleItem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["反欺诈规则"],
+        "description": "删除规则",
+        "operationId": "deleteRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "规则ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fraud/tasks": {
+      "get": {
+        "tags": ["分析任务"],
+        "description": "获取分析任务列表",
+        "operationId": "getTasks",
+        "parameters": [
+          {
+            "name": "current",
+            "in": "query",
+            "description": "当前页码",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "每页数量",
+            "schema": {
+              "type": "integer",
+              "default": 10
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "任务状态",
+            "schema": {
+              "type": "string",
+              "enum": ["pending", "running", "completed", "failed"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["分析任务"],
+        "description": "创建分析任务",
+        "operationId": "createTask",
+        "requestBody": {
+          "description": "任务信息",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskCreateParams"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fraud/tasks/{id}": {
+      "get": {
+        "tags": ["分析任务"],
+        "description": "获取任务详情",
+        "operationId": "getTaskById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "任务ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskItem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["分析任务"],
+        "description": "更新任务状态",
+        "operationId": "updateTask",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "任务ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "更新的任务信息",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskUpdateParams"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskItem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["分析任务"],
+        "description": "删除任务",
+        "operationId": "deleteTask",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "任务ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fraud/tasks/{id}/start": {
+      "post": {
+        "tags": ["分析任务"],
+        "description": "启动分析任务",
+        "operationId": "startTask",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "任务ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "启动成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fraud/tasks/{id}/stop": {
+      "post": {
+        "tags": ["分析任务"],
+        "description": "停止分析任务",
+        "operationId": "stopTask",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "任务ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "停止成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fraud/results": {
+      "get": {
+        "tags": ["分析结果"],
+        "description": "获取分析结果列表",
+        "operationId": "getResults",
+        "parameters": [
+          {
+            "name": "current",
+            "in": "query",
+            "description": "当前页码",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "每页数量",
+            "schema": {
+              "type": "integer",
+              "default": 10
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "query",
+            "description": "任务ID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "riskLevel",
+            "in": "query",
+            "description": "风险等级",
+            "schema": {
+              "type": "string",
+              "enum": ["high", "medium", "low"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fraud/results/{id}": {
+      "get": {
+        "tags": ["分析结果"],
+        "description": "获取结果详情",
+        "operationId": "getResultById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "结果ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/dashboard/overview": {
+      "get": {
+        "tags": ["数据分析"],
+        "description": "获取仪表板概览数据",
+        "operationId": "getDashboardOverview",
+        "parameters": [
+          {
+            "name": "timeRange",
+            "in": "query",
+            "description": "时间范围",
+            "schema": {
+              "type": "string",
+              "enum": ["today", "week", "month", "year"],
+              "default": "month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOverview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/dashboard/statistics": {
+      "get": {
+        "tags": ["数据分析"],
+        "description": "获取统计数据",
+        "operationId": "getStatistics",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "description": "统计类型",
+            "schema": {
+              "type": "string",
+              "enum": ["task", "result", "indicator", "rule"]
+            }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "description": "开始日期",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "description": "结束日期",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatisticsData"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notices": {
+      "get": {
+        "tags": ["系统管理"],
+        "description": "获取系统通知",
+        "operationId": "getNotices",
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeList"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "LoginParams": {
+        "type": "object",
+        "required": ["username", "password"],
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "用户名"
+          },
+          "password": {
+            "type": "string",
+            "description": "密码"
+          },
+          "autoLogin": {
+            "type": "boolean",
+            "description": "自动登录"
+          },
+          "type": {
+            "type": "string",
+            "description": "登录类型",
+            "default": "account"
+          }
+        }
+      },
+      "LoginResult": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "登录状态"
+          },
+          "type": {
+            "type": "string",
+            "description": "登录类型"
+          },
+          "currentAuthority": {
+            "type": "string",
+            "description": "用户权限"
+          },
+          "token": {
+            "type": "string",
+            "description": "访问令牌"
+          }
+        }
+      },
+      "CurrentUser": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "用户ID"
+          },
+          "name": {
+            "type": "string",
+            "description": "用户姓名"
+          },
+          "username": {
+            "type": "string",
+            "description": "用户名"
+          },
+          "avatar": {
+            "type": "string",
+            "description": "头像URL"
+          },
+          "email": {
+            "type": "string",
+            "description": "邮箱"
+          },
+          "phone": {
+            "type": "string",
+            "description": "手机号"
+          },
+          "department": {
+            "type": "string",
+            "description": "部门"
+          },
+          "position": {
+            "type": "string",
+            "description": "职位"
+          },
+          "employeeId": {
+            "type": "string",
+            "description": "员工ID"
+          },
+          "branch": {
+            "type": "string",
+            "description": "分支机构"
+          },
+          "employeeType": {
+            "type": "string",
+            "description": "员工类型"
+          },
+          "authority": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "用户权限"
+          },
+          "notifyCount": {
+            "type": "integer",
+            "description": "通知数量"
+          },
+          "unreadCount": {
+            "type": "integer",
+            "description": "未读数量"
+          }
+        }
+      },
+      "IndicatorItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "指标ID"
+          },
+          "name": {
+            "type": "string",
+            "description": "指标名称"
+          },
+          "code": {
+            "type": "string",
+            "description": "指标编码"
+          },
+          "description": {
+            "type": "string",
+            "description": "指标描述"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["count", "amount", "ratio", "frequency"],
+            "description": "指标类型"
+          },
+          "threshold": {
+            "type": "number",
+            "description": "阈值"
+          },
+          "unit": {
+            "type": "string",
+            "description": "单位"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "inactive"],
+            "description": "状态"
+          },
+          "createTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "创建时间"
+          },
+          "updateTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "更新时间"
+          },
+          "creator": {
+            "type": "string",
+            "description": "创建人"
+          }
+        }
+      },
+      "IndicatorList": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IndicatorItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "总数"
+          },
+          "current": {
+            "type": "integer",
+            "description": "当前页"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页数量"
+          },
+          "success": {
+            "type": "boolean",
+            "description": "是否成功"
+          }
+        }
+      },
+      "IndicatorCreateParams": {
+        "type": "object",
+        "required": ["name", "code", "type"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "指标名称"
+          },
+          "code": {
+            "type": "string",
+            "description": "指标编码"
+          },
+          "description": {
+            "type": "string",
+            "description": "指标描述"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["count", "amount", "ratio", "frequency"],
+            "description": "指标类型"
+          },
+          "threshold": {
+            "type": "number",
+            "description": "阈值"
+          },
+          "unit": {
+            "type": "string",
+            "description": "单位"
+          }
+        }
+      },
+      "IndicatorUpdateParams": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "指标名称"
+          },
+          "description": {
+            "type": "string",
+            "description": "指标描述"
+          },
+          "threshold": {
+            "type": "number",
+            "description": "阈值"
+          },
+          "unit": {
+            "type": "string",
+            "description": "单位"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "inactive"],
+            "description": "状态"
+          }
+        }
+      },
+      "RuleItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "规则ID"
+          },
+          "name": {
+            "type": "string",
+            "description": "规则名称"
+          },
+          "code": {
+            "type": "string",
+            "description": "规则编码"
+          },
+          "description": {
+            "type": "string",
+            "description": "规则描述"
+          },
+          "indicators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "关联指标ID列表"
+          },
+          "logic": {
+            "type": "string",
+            "enum": ["AND", "OR"],
+            "description": "逻辑关系"
+          },
+          "threshold": {
+            "type": "number",
+            "description": "触发阈值"
+          },
+          "priority": {
+            "type": "integer",
+            "description": "优先级"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "inactive"],
+            "description": "状态"
+          },
+          "createTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "创建时间"
+          },
+          "updateTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "更新时间"
+          },
+          "creator": {
+            "type": "string",
+            "description": "创建人"
+          }
+        }
+      },
+      "RuleList": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "总数"
+          },
+          "current": {
+            "type": "integer",
+            "description": "当前页"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页数量"
+          },
+          "success": {
+            "type": "boolean",
+            "description": "是否成功"
+          }
+        }
+      },
+      "RuleCreateParams": {
+        "type": "object",
+        "required": ["name", "code", "indicators", "logic"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "规则名称"
+          },
+          "code": {
+            "type": "string",
+            "description": "规则编码"
+          },
+          "description": {
+            "type": "string",
+            "description": "规则描述"
+          },
+          "indicators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "关联指标ID列表"
+          },
+          "logic": {
+            "type": "string",
+            "enum": ["AND", "OR"],
+            "description": "逻辑关系"
+          },
+          "threshold": {
+            "type": "number",
+            "description": "触发阈值"
+          },
+          "priority": {
+            "type": "integer",
+            "description": "优先级"
+          }
+        }
+      },
+      "RuleUpdateParams": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "规则名称"
+          },
+          "description": {
+            "type": "string",
+            "description": "规则描述"
+          },
+          "indicators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "关联指标ID列表"
+          },
+          "logic": {
+            "type": "string",
+            "enum": ["AND", "OR"],
+            "description": "逻辑关系"
+          },
+          "threshold": {
+            "type": "number",
+            "description": "触发阈值"
+          },
+          "priority": {
+            "type": "integer",
+            "description": "优先级"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "inactive"],
+            "description": "状态"
+          }
+        }
+      },
+      "TaskItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "任务ID"
+          },
+          "name": {
+            "type": "string",
+            "description": "任务名称"
+          },
+          "description": {
+            "type": "string",
+            "description": "任务描述"
+          },
+          "indicators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "使用的指标ID列表"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "使用的规则ID列表"
+          },
+          "dataRange": {
+            "type": "object",
+            "properties": {
+              "startDate": {
+                "type": "string",
+                "format": "date",
+                "description": "开始日期"
+              },
+              "endDate": {
+                "type": "string",
+                "format": "date",
+                "description": "结束日期"
+              }
+            },
+            "description": "数据范围"
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["high", "normal", "low"],
+            "description": "任务优先级"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "running", "completed", "failed"],
+            "description": "任务状态"
+          },
+          "progress": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "任务进度"
+          },
+          "createTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "创建时间"
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "开始时间"
+          },
+          "endTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "结束时间"
+          },
+          "creator": {
+            "type": "string",
+            "description": "创建人"
+          },
+          "resultCount": {
+            "type": "integer",
+            "description": "结果数量"
+          }
+        }
+      },
+      "TaskList": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "总数"
+          },
+          "current": {
+            "type": "integer",
+            "description": "当前页"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页数量"
+          },
+          "success": {
+            "type": "boolean",
+            "description": "是否成功"
+          }
+        }
+      },
+      "TaskCreateParams": {
+        "type": "object",
+        "required": ["name", "indicators", "rules", "dataRange"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "任务名称"
+          },
+          "description": {
+            "type": "string",
+            "description": "任务描述"
+          },
+          "indicators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "使用的指标ID列表"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "使用的规则ID列表"
+          },
+          "dataRange": {
+            "type": "object",
+            "properties": {
+              "startDate": {
+                "type": "string",
+                "format": "date",
+                "description": "开始日期"
+              },
+              "endDate": {
+                "type": "string",
+                "format": "date",
+                "description": "结束日期"
+              }
+            },
+            "required": ["startDate", "endDate"],
+            "description": "数据范围"
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["high", "normal", "low"],
+            "description": "任务优先级",
+            "default": "normal"
+          }
+        }
+      },
+      "TaskUpdateParams": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "任务名称"
+          },
+          "description": {
+            "type": "string",
+            "description": "任务描述"
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["high", "normal", "low"],
+            "description": "任务优先级"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "running", "completed", "failed"],
+            "description": "任务状态"
+          }
+        }
+      },
+      "ResultItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "结果ID"
+          },
+          "taskId": {
+            "type": "string",
+            "description": "任务ID"
+          },
+          "accountId": {
+            "type": "string",
+            "description": "账户ID"
+          },
+          "accountName": {
+            "type": "string",
+            "description": "账户名称"
+          },
+          "riskLevel": {
+            "type": "string",
+            "enum": ["high", "medium", "low"],
+            "description": "风险等级"
+          },
+          "riskScore": {
+            "type": "number",
+            "description": "风险评分"
+          },
+          "triggeredRules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ruleId": {
+                  "type": "string",
+                  "description": "规则ID"
+                },
+                "ruleName": {
+                  "type": "string",
+                  "description": "规则名称"
+                },
+                "score": {
+                  "type": "number",
+                  "description": "规则得分"
+                }
+              }
+            },
+            "description": "触发的规则"
+          },
+          "indicatorValues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "indicatorId": {
+                  "type": "string",
+                  "description": "指标ID"
+                },
+                "indicatorName": {
+                  "type": "string",
+                  "description": "指标名称"
+                },
+                "value": {
+                  "type": "number",
+                  "description": "指标值"
+                },
+                "threshold": {
+                  "type": "number",
+                  "description": "阈值"
+                }
+              }
+            },
+            "description": "指标值"
+          },
+          "details": {
+            "type": "object",
+            "description": "详细信息"
+          },
+          "createTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "创建时间"
+          }
+        }
+      },
+      "ResultList": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResultItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "总数"
+          },
+          "current": {
+            "type": "integer",
+            "description": "当前页"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "每页数量"
+          },
+          "success": {
+            "type": "boolean",
+            "description": "是否成功"
+          }
+        }
+      },
+      "DashboardOverview": {
+        "type": "object",
+        "properties": {
+          "totalTasks": {
+            "type": "integer",
+            "description": "任务总数"
+          },
+          "runningTasks": {
+            "type": "integer",
+            "description": "运行中任务数"
+          },
+          "completedTasks": {
+            "type": "integer",
+            "description": "已完成任务数"
+          },
+          "totalResults": {
+            "type": "integer",
+            "description": "结果总数"
+          },
+          "highRiskResults": {
+            "type": "integer",
+            "description": "高风险结果数"
+          },
+          "mediumRiskResults": {
+            "type": "integer",
+            "description": "中风险结果数"
+          },
+          "lowRiskResults": {
+            "type": "integer",
+            "description": "低风险结果数"
+          },
+          "activeIndicators": {
+            "type": "integer",
+            "description": "活跃指标数"
+          },
+          "activeRules": {
+            "type": "integer",
+            "description": "活跃规则数"
+          },
+          "recentTasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskItem"
+            },
+            "description": "最近任务"
+          },
+          "riskTrend": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "日期"
+                },
+                "count": {
+                  "type": "integer",
+                  "description": "数量"
+                }
+              }
+            },
+            "description": "风险趋势"
+          }
+        }
+      },
+      "StatisticsData": {
+        "type": "object",
+        "properties": {
+          "chartData": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "string",
+                  "description": "X轴数据"
+                },
+                "y": {
+                  "type": "number",
+                  "description": "Y轴数据"
+                }
+              }
+            },
+            "description": "图表数据"
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "description": "总数"
+              },
+              "increase": {
+                "type": "number",
+                "description": "增长率"
+              }
+            },
+            "description": "汇总数据"
+          }
+        }
+      },
+      "NoticeList": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "通知ID"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "标题"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "描述"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": ["notification", "message", "event"],
+                  "description": "通知类型"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": ["unread", "read"],
+                  "description": "状态"
+                },
+                "datetime": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "时间"
+                }
+              }
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "总数"
+          },
+          "success": {
+            "type": "boolean",
+            "description": "是否成功"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["errorCode"],
+        "properties": {
+          "errorCode": {
+            "type": "string",
+            "description": "错误码"
+          },
+          "errorMessage": {
+            "type": "string",
+            "description": "错误信息"
+          },
+          "success": {
+            "type": "boolean",
+            "description": "是否成功",
+            "default": false
+          }
+        }
+      }
+    }
+  }
+}

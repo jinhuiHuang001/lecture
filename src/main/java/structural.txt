@@ -1,0 +1,20 @@
+测试输入：
+String ruleJson = "{\n" +
+                    "  \"ruleId\": \"t-001\",\n" +
+                    "  \"ruleExpression\": \"C = 0 or (A > 0 and B > 0)\",\n" +
+                    "  \"clickhouseUrl\": \"jdbc:clickhouse://node3.itcast.cn:8123/default\",\n" +
+                    "  \"clickhouseUser\": \"default\",\n" +
+                    "  \"clickhousePassword\": \"\"\n" +
+                    "}";
+
+后端：
+@PostMapping("/rule/run")
+public List<String> run(@RequestBody String ruleJson){
+    SparkSession spark = SparkSessionBuilder.build("Fraud-API");
+    try {
+        Dataset<Row> df = new FraudDetectionJob(spark).run(ruleJson);
+        return df.toJSON().collectAsList(); // 返回命中账号
+    } finally {
+        spark.stop();
+    }
+}

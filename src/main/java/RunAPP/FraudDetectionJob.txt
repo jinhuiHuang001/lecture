@@ -1,0 +1,837 @@
+package RunAPP;
+
+import Config.AtomConfig;
+import Config.MetricConfig;
+import Config.RuleConfig;
+import Rules.AtomUtils;
+import Rules.Expression;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.gson.Gson;
+import com.google.gson.reflect.TypeToken;
+import ioModel.ClickhouseWriter;
+import loader.DataLoader;
+import loader.MySQLWriter;
+import org.apache.spark.sql.*;
+import org.apache.spark.sql.types.*;
+import org.apache.spark.sql.api.java.UDF1;
+import repo.MetricRepo;
+
+import java.sql.*;
+import java.util.*;
+import java.util.stream.Collectors;
+import java.util.Arrays;
+import java.util.AbstractMap.SimpleEntry;
+import java.util.Map.Entry;
+
+import org.apache.spark.sql.expressions.Window;
+import org.apache.spark.sql.expressions.WindowSpec;
+
+import static org.apache.spark.sql.functions.*;
+
+// todo 主函数
+public class FraudDetectionJob {
+
+    private final SparkSession spark;
+    private static final String MYSQL_DRIVER = "com.mysql.cj.jdbc.Driver";
+
+    public FraudDetectionJob(SparkSession spark) {
+        this.spark = spark;
+    }
+
+    //todo 返回一个 Dataset，包含所有符合条件的账户ID
+    public Dataset<Row> run(String json) throws Exception {
+
+        //todo 1、解析传进来的规则JSON
+        RuleConfig ruleConfig = new ObjectMapper().readValue(json, RuleConfig.class);
+
+        //获取配置参数
+        String url = ruleConfig.getClickhouseUrl();
+        String user = ruleConfig.getClickhouseUser();
+        String password = ruleConfig.getClickhousePassword();
+        String ruleID = ruleConfig.getRuleID();
+        String expression = ruleConfig.getRuleExpression();
+        String sqlurl = ruleConfig.getMySQLUrl();
+        String sqluser = ruleConfig.getMySQLUser();
+        String sqlpassword = ruleConfig.getMySQLPassword();
+
+
+        //todo 2、创建任务并写入 MySql 的 fraud_tasks表中
+        String taskID = UUID.randomUUID().toString();
+
+        try (Connection conn = DriverManager.getConnection(sqlurl, sqluser, sqlpassword);
+             PreparedStatement ps = conn.prepareStatement(
+                     "INSERT INTO fraud_tasks (id, create_time, name, description, priority, status, progress) VALUES (?, NOW(), ?, ?, ?, ?, ?)")) {
+            ps.setString(1, taskID);
+            ps.setString(2, ruleID);
+            ps.setString(3, "Automated fraud detection task.");
+            ps.setString(4, "HIGH");
+            ps.setString(5, "RUNNING");
+            ps.setInt(6, 0);
+            ps.executeUpdate();
+        } catch (ClassCastException | SQLException e) {
+            System.err.println("创建 fraud_tasks 任务时出错: " + e.getMessage());
+            return spark.emptyDataFrame();
+        }
+
+
+        //todo 3、加载数据表
+        Dataset<Row> login = DataLoader.loadLogin(spark, url, user, password);
+        Dataset<Row> transfer = DataLoader.loadTransfer(spark, url, user, password);
+        //读取已有的风控结果
+        Dataset<Row> fraudResultsDf = DataLoader.readTable(spark, sqlurl, sqluser, sqlpassword, "fraud_results");
+
+
+        ////测试数据表
+        System.out.println("测试数据表：");
+        login.show();
+        transfer.show();
+        fraudResultsDf.show();
+
+        //todo 4、提取原子子规则和指标编码集合
+        //先将复杂的表达式变成一个个小单元的表达式，存储到 atoms 列表中
+        List<AtomConfig> atoms = AtomUtils.extractAtomConfigs(expression);
+        //遍历这个 atoms 列表，提取规则中涉及到的编码code
+        Set<String> codes = atoms.stream().map(AtomConfig::getCode).collect(Collectors.toSet());
+
+        // 新增检查，如果 atoms 列表为空，直接返回空 DataFrame 并更新任务状态
+        if (atoms.isEmpty()) {
+            System.out.println("表达式解析后没有找到原子规则，结束");
+            updateFraudTaskStatus(sqlurl, sqluser, sqlpassword, taskID, 0);
+            return spark.emptyDataFrame();
+        }
+
+        // todo 5、加载已有的子规则结果
+        Dataset<Row> existingEvents = DataLoader.readTable(spark, url, user, password, "RuleEvents");
+        // exitingEventMap 的Key是表达式，Value是对应的payer_account
+        Gson gson = new Gson();
+        Map<String, String> existingEventMap = existingEvents
+                .collectAsList()    // 把 existingEvents 这个分布在集群中的 Spark DataFrame 的所有数据，收集到 Driver 的内存中，并转换成一个标准的 Java List<Row>
+                .stream()   // 将List<Row> 转换成一个流，以便使用函数式编程的方式进行链式处理
+                // 将流中的元素聚合成一个 Map
+                .collect(Collectors.toMap(
+                        row -> row.getAs("RuleExpression"),
+                        row -> row.getAs("payer_accounts"),
+                        (existingValue, newValue) -> {
+                            List<String> existingList = gson.fromJson(existingValue, new TypeToken<List<String>>() {
+                            }.getType());
+                            List<String> newList = gson.fromJson(newValue, new TypeToken<List<String>>() {
+                            }.getType());
+                            existingList.addAll(newList);
+                            return gson.toJson(existingList);
+                        }
+                ));
+
+        // todo 遍历编码，从 MetricRepo 中加载完整的配置，为每个code计算指标：Dataset(account_id, code)，最后放入 metricMap 中
+        // 合并逻辑：在同一个循环中计算指标并写入 RuleEvents
+        Map<String, Dataset<Row>> metricMap = new HashMap<>();  // code + 命中账户
+        // 新增一个 Map，用于缓存原子规则的JSON结果，供后续的fraud_results表使用
+        Map<String, String> atomDetailsCache = new HashMap<>();
+        // 循环遍历得到每个指标
+        for (AtomConfig atom : atoms) {
+            String ruleExpression = atom.getCode() + " " + atom.getOp() + " " + atom.getValue();    // 加载子规则配置
+            Dataset<Row> hitAccountsDf;
+            String accountsJson;
+
+            // 获取完整的指标配置
+            MetricConfig metricConfig = MetricRepo.loadMetricConfig(spark, sqlurl, sqluser, sqlpassword, atom.getCode());
+
+            // 如果结果已存在，直接从 Map 中获取 JSON 字符串，并将其转回 DataFrame
+            if (existingEventMap.containsKey(ruleExpression)) {
+                accountsJson = existingEventMap.get(ruleExpression);
+                List<String> accountsList = gson.fromJson( accountsJson, new TypeToken<List<String>>() { }.getType() );
+
+                // 根据缓存的账户列表直接构建 DataFrame，并使用正确的列名
+                // 这是为了确保后续的 join 和 coalesce 操作能找到正确的列
+                StructType schema = new StructType(new StructField[]{
+                        new StructField("account_id", DataTypes.StringType, true, Metadata.empty()),
+                        new StructField(atom.getCode(), DataTypes.DoubleType, true, Metadata.empty())
+                });
+                List<Row> rows = accountsList.stream()
+                        .map(accountId -> RowFactory.create(accountId, 1.0))
+                        .collect(Collectors.toList());
+                hitAccountsDf = spark.createDataFrame(rows, schema);
+
+                System.out.println("子规则 " + atom.normalized() + " 的结果已存在，直接提取。");
+
+            } else {
+
+                Dataset<Row> metricResultDf;
+
+                if (metricConfig != null && metricConfig.getType() != null && !metricConfig.getType().isEmpty()) {
+                    // 新增逻辑：处理带有通用指标类型 (periodic 和 event_driven) 的规则
+                    System.out.println("检测到通用指标类型: " + metricConfig.getType());
+
+                    Dataset<Row> combinedEvents = spark.emptyDataFrame();
+
+                    // 解析 lookback (全局时间)，用分钟为单位
+                    long globalWindowMinutes = 0;
+                    // 判断是否有全局时间条件
+                    if (metricConfig.getLookback_unit() != null && metricConfig.getLookback_value() != 0) {
+                        long x = metricConfig.getLookback_value();
+                        switch (metricConfig.getLookback_unit().toLowerCase()) {
+                            case "minute":
+                            case "minutes":
+                                globalWindowMinutes = x;
+                                break;
+                            case "hour":
+                            case "hours":
+                                globalWindowMinutes = x * 60;
+                                break;
+                            case "day":
+                            case "days":
+                                globalWindowMinutes = x * 24 * 60;
+                                break;
+                        }
+                    }
+
+                    // 解析相对时间窗口，以分钟为单位
+                    long relativeWindowMinutes = 0;
+                    if (metricConfig.getTriggerWindow_unit() != null && metricConfig.getTriggerWindow_value() != 0) {
+                        long x = metricConfig.getTriggerWindow_value();
+                        switch (metricConfig.getTriggerWindow_unit().toLowerCase()) {
+                            case "minute":
+                            case "minutes":
+                                relativeWindowMinutes = x;
+                                break;
+                            case "hour":
+                            case "hours":
+                                relativeWindowMinutes = x * 60;
+                                break;
+                            case "day":
+                            case "days":
+                                relativeWindowMinutes = x * 24 * 60;
+                                break;
+                        }
+                    }
+
+                    // 根据 indicator_type 分支处理
+                    switch (metricConfig.getType().toLowerCase()) {
+                        // 根据 lookback、targetConditions和 method来过滤、聚合原始事件数据，最终得到一个包含账户ID和指标值的 DataFrame
+                        case "periodic":
+                            // 先选择要查询的数据库
+                            Dataset<Row> eventDf;
+                            if ("login_success".equals(metricConfig.getTargetEvent()) || "login_default".equals(metricConfig.getTargetEvent())) {
+                                eventDf = login;
+                            } else if ("incoming".equals(metricConfig.getTargetEvent()) || "outgoing".equals(metricConfig.getTargetEvent())) {
+                                eventDf = transfer;
+                            } else {
+                                throw new IllegalArgumentException("不支持的事件类型: " + metricConfig.getTargetEvent());
+                            }
+
+                            // 应用全局时间窗口过滤
+                            if (globalWindowMinutes > 0) {
+                                Column startTime = expr("current_timestamp()").minus(expr(String.format("INTERVAL %d MINUTES", globalWindowMinutes)));
+                                if ("login".equals(metricConfig.getTargetEvent())) {
+                                    eventDf = eventDf.filter(col("login_time").geq(startTime));
+                                } else {
+                                    eventDf = eventDf.filter(col("transfer_time").geq(startTime));
+                                }
+                            }
+
+                            //进行去重
+                            //添加类型检查和转换以处理多种JSON类型
+                            Object deduplicateByRaw = metricConfig.getDeduplicateBy();
+                            List<String> deduplicateByFields = new ArrayList<>();
+                            // 这部分代码处理了配置文件中 "deduplicateBy" 字段的两种可能格式：
+                            // 1. 如果它是一个字符串（例如："account_id"），将其放入列表中。
+                            // 2. 如果它是一个字符串列表（例如：["account_id", "device"]），直接使用。
+                            if (deduplicateByRaw instanceof List) {
+                                deduplicateByFields = (List<String>) deduplicateByRaw;
+                            } else if (deduplicateByRaw instanceof String) {
+                                deduplicateByFields.add((String) deduplicateByRaw);
+                            }
+
+                            //进行去重
+                            //看有没有指定查重字段
+                            if (metricConfig.getDeduplicateBy() != null && !metricConfig.getDeduplicateBy().isEmpty()) {
+                                String deduplicateCol = deduplicateByFields.get(0);
+                                if ("transactionID".equals(deduplicateCol)) {
+                                    deduplicateCol = "transfer_id";
+                                }
+                                // 根据事件类型选择时间戳列，默认认为最新的才是最准确的
+                                String timestampCol = "login".equals(metricConfig.getTargetEvent()) ? "login_time" : "transfer_time";
+                                // 使用窗口函数进行去重
+                                WindowSpec windowSpec = Window.partitionBy(col(deduplicateCol))
+                                        .orderBy(col(timestampCol).desc());
+
+                                eventDf = eventDf.withColumn("row_number", row_number().over(windowSpec))
+                                        .filter(col("row_number").equalTo(1))
+                                        .drop("row_number");
+                            }
+
+                            // 修复：根据 subjectType 和 targetEvent 动态选择正确的聚合分组键
+                            String subjectIdColName = "";
+                            if ("payee".equals(metricConfig.getSubjectType()) && "incoming".equals(metricConfig.getTargetEvent())) {
+                                subjectIdColName = "payee_account_id";
+                            } else if ("account".equals(metricConfig.getSubjectType()) && "outgoing".equals(metricConfig.getTargetEvent())) {
+                                subjectIdColName = "payer_account_id";
+                            } else {
+                                subjectIdColName = "account_id";
+                            }
+
+                            Column aggExpr;
+                            switch (metricConfig.getMethod().toLowerCase()) {
+                                case "count":
+                                    if (metricConfig.getTargetConditions_field() != null && !metricConfig.getTargetConditions_field().isEmpty()) {
+                                        aggExpr = count(col(metricConfig.getTargetConditions_field())).alias("metric_value");
+                                    } else {
+                                        aggExpr = count(lit(1)).alias("metric_value");
+                                    }
+                                    break;
+                                case "sum":
+                                    // 修复：sum 的目标字段应该由配置中的某个字段指定，而不是简单复用 targetConditions_field
+                                    // 假设 metricConfig.getAggregateField() 返回用于聚合的字段名，例如 "amount"
+                                    // 因为我们没有修改 MetricConfig 类，这里仍然使用 targetConditions_field，但逻辑上是分开的
+                                    String fieldToSum = metricConfig.getTargetConditions_field();
+                                    if (fieldToSum == null || fieldToSum.isEmpty()) {
+                                        throw new IllegalArgumentException("Sum聚合方法需要指定聚合目标字段");
+                                    }
+                                    aggExpr = sum(col(fieldToSum)).alias("metric_value");
+                                    break;
+                                case "avg":
+                                    // 修复：avg 的目标字段也应明确指定
+                                    String fieldToAvg = metricConfig.getTargetConditions_field();
+                                    if (fieldToAvg == null || fieldToAvg.isEmpty()) {
+                                        throw new IllegalArgumentException("Avg聚合方法需要指定聚合目标字段");
+                                    }
+                                    aggExpr = avg(col(fieldToAvg)).alias("metric_value");
+                                    break;
+                                default:
+                                    throw new IllegalArgumentException("不支持的聚合方法: " + metricConfig.getMethod());
+                            }
+
+                            combinedEvents = eventDf.groupBy(subjectIdColName).agg(aggExpr);
+
+                            // 修复：保留聚合后的真实值，而不是用一个固定的 1.0 替换
+                            metricResultDf = combinedEvents.select(col(subjectIdColName).alias("account_id"), col("metric_value").alias("metricValue"));
+                            break;
+
+                        // 处理不同事件之间的关系。代码会首先筛选出 触发事件 和 目标事件，然后通过 join 操作将它们关联起来。最后，它会根据 triggerWindow 和 method 进行聚合
+                        case "event_driven":
+                            System.out.println("处理事件驱动型规则: " + atom.getCode());
+
+                            Dataset<Row> triggerEventsDf;
+                            // 根据事件类型选择正确的事件表和账户ID列
+                            if ("login_success".equals(metricConfig.getTrigger_event()) || "login_default".equals(metricConfig.getTrigger_event())) {
+                                triggerEventsDf = login
+                                        .withColumnRenamed("login_time", "trigger_time")
+                                        .withColumnRenamed("account_id", "account_id");
+                            } else if ("incoming".equals(metricConfig.getTrigger_event())) {
+                                triggerEventsDf = transfer
+                                        .withColumnRenamed("transfer_time", "trigger_time")
+                                        .withColumnRenamed("payee_account_id", "account_id");
+                            } else if ("outgoing".equals(metricConfig.getTrigger_event())) {
+                                triggerEventsDf = transfer
+                                        .withColumnRenamed("transfer_time", "trigger_time")
+                                        .withColumnRenamed("payer_account_id", "account_id");
+                            } else {
+                                throw new IllegalArgumentException("不支持的触发事件类型: " + metricConfig.getTrigger_event());
+                            }
+
+                            // 应用触发事件的额外条件
+                            if (metricConfig.getTriggerConditions_field() != null && !metricConfig.getTriggerConditions_field().isEmpty()) {
+                                triggerEventsDf = triggerEventsDf.filter(toPredicate(metricConfig.getTriggerConditions_field(), metricConfig.getTriggerConditions_operator(), String.valueOf(metricConfig.getTriggerConditions_value())));
+                            }
+
+                            Dataset<Row> targetEventsDf;
+                            // 根据事件类型选择正确的事件表和账户ID列
+                            if ("login_success".equals(metricConfig.getTargetEvent()) || "login_default".equals(metricConfig.getTargetEvent())) {
+                                targetEventsDf = login
+                                        .withColumnRenamed("login_time", "target_time")
+                                        .withColumnRenamed("account_id", "account_id");
+                            } else if ("incoming".equals(metricConfig.getTargetEvent())) {
+                                targetEventsDf = transfer
+                                        // 重命名目标事件的列以避免冲突
+                                        .withColumnRenamed("transfer_id", "target_transfer_id")
+                                        .withColumnRenamed("payer_account_id", "target_payer_account_id")
+                                        .withColumnRenamed("payee_account_id", "account_id") // payee_account_id 是连接键
+                                        .withColumnRenamed("amount", "target_amount")
+                                        .withColumnRenamed("transfer_ip", "target_transfer_ip")
+                                        .withColumnRenamed("transfer_time", "target_time");
+                            } else if ("outgoing".equals(metricConfig.getTargetEvent())) {
+                                targetEventsDf = transfer
+                                        // 重命名目标事件的列以避免冲突
+                                        .withColumnRenamed("transfer_id", "target_transfer_id")
+                                        .withColumnRenamed("payer_account_id", "account_id") // payer_account_id 是连接键
+                                        .withColumnRenamed("payee_account_id", "target_payee_account_id")
+                                        .withColumnRenamed("amount", "target_amount")
+                                        .withColumnRenamed("transfer_ip", "target_transfer_ip")
+                                        .withColumnRenamed("transfer_time", "target_time");
+                            } else {
+                                throw new IllegalArgumentException("不支持的目标事件类型: " + metricConfig.getTargetEvent());
+                            }
+
+                            // 应用目标事件的额外条件
+                            if (metricConfig.getTargetConditions_field() != null && !metricConfig.getTargetConditions_field().isEmpty()) {
+                                targetEventsDf = targetEventsDf.filter(toPredicate(metricConfig.getTargetConditions_field(), metricConfig.getTargetConditions_operator(), String.valueOf(metricConfig.getTargetConditions_value())));
+                            }
+
+                            // 应用全局时间窗口过滤
+                            if (globalWindowMinutes > 0) {
+                                Column globalStartTime = expr("current_timestamp()").minus(expr(String.format("INTERVAL %d MINUTES", globalWindowMinutes)));
+                                triggerEventsDf = triggerEventsDf.filter(col("trigger_time").geq(globalStartTime));
+                                targetEventsDf = targetEventsDf.filter(col("target_time").geq(globalStartTime));
+                            }
+
+                            // 核心连接，将两个数据集基于共同的联接键（triggerJoinKey）合并在一起，生成一个包含所有相关事件的宽表
+                            Dataset<Row> joinedDf = triggerEventsDf.join(targetEventsDf, "account_id");
+
+                            // 应用时间窗口过滤
+                            Column timeDiff = unix_timestamp(col("target_time")).minus(unix_timestamp(col("trigger_time")));
+                            // 使用 lookbackMinutes 作为事件间的相对时间窗口
+                            joinedDf = joinedDf.filter(timeDiff.geq(lit(0)).and(timeDiff.leq(lit(relativeWindowMinutes * 60))));
+
+                            // 应用去重逻辑，根据 transactionId 去重，避免重复计算
+                            // 变化点：从扁平化的字段中获取 deduplicateBy 信息
+                            if (metricConfig.getDeduplicateBy() != null && !metricConfig.getDeduplicateBy().isEmpty()) {
+                                // 无论配置是 "transactionID" 还是 "transfer_id"，都使用正确的重命名列名
+                                String deduplicateCol = "target_transfer_id";
+                                // 使用非歧义的列名进行窗口分区
+                                WindowSpec windowSpec = Window.partitionBy(col(deduplicateCol)).orderBy(col("target_time").desc());
+                                joinedDf = joinedDf.withColumn("row_number", row_number().over(windowSpec))
+                                        .filter(col("row_number").equalTo(1))
+                                        .drop("row_number");
+                            }
+
+                            // 应用聚合条件
+                            Column aggExpr1;
+                            switch (metricConfig.getMethod().toLowerCase()) {
+                                case "count":
+                                    aggExpr1 = count("*").alias("metric_value");
+                                    break;
+                                case "sum":
+                                    // Sum需要一个字段，这里根据配置来获取
+                                    String fieldToSum = metricConfig.getTargetConditions_field();
+                                    if (fieldToSum == null || fieldToSum.isEmpty()) {
+                                        throw new IllegalArgumentException("Sum聚合方法需要指定targetField");
+                                    }
+                                    aggExpr1 = sum(col(fieldToSum)).alias("metric_value");
+                                    break;
+                                case "avg":
+                                    aggExpr1 = avg(col(metricConfig.getTargetConditions_field())).alias("metric_value");
+                                    break;
+                                default:
+                                    throw new IllegalArgumentException("不支持的聚合方法: " + metricConfig.getMethod());
+                            }
+
+                            combinedEvents = joinedDf.groupBy("account_id").agg(aggExpr1);
+
+                            // 修复：保留聚合后的真实值，而不是用一个固定的 1.0 替换
+                            metricResultDf = combinedEvents.select(col("account_id").alias("account_id"), col("metric_value").alias("metricValue"));
+                            break;
+                        default:
+                            // 对于不支持的类型，返回一个空的 DataFrame
+                            System.out.println("不支持的指标类型: " + metricConfig.getType());
+                            metricResultDf = spark.emptyDataFrame();
+                            break;
+                    }
+                } else {    //兜底的兼容层，这个块用于处理除了 periodic 和 event_driven 之外的所有其他指标类型
+                    //todo 把数据放到 metricMap 里面
+                    // 从 MetricRepo 中加载完整的配置
+                    MetricConfig metricConfigForCompute = MetricRepo.loadMetricConfig(spark, sqlurl, sqluser, sqlpassword, atom.getCode());
+                    // 计算原子指标的数值，返回 Dataset(account_id, metricValue)
+                    metricResultDf = MetricCalculator.compute(spark, metricConfigForCompute, login, transfer, fraudResultsDf);
+                }
+
+                // 确保 metricResultDf 不为空
+                if (metricResultDf == null) {
+                    System.err.println("MetricCalculator.compute 方法返回了空结果。跳过对原子规则 " + atom.getCode() + " 的处理。");
+                    continue; // 跳过此原子规则的其余处理
+                }
+
+                // === 新增核心修复点 ===
+                // 在这里进行过滤并生成一个统一的、表示“命中”的 DataFrame
+                // 新代码（正确地将原子规则应用于 metricValue 列）：
+                Column atomPredicate = toAtomicPredicate(atom, col("metricValue")); // <--- 新增的 helper 方法
+                Dataset<Row> filteredAccounts = metricResultDf
+                        .filter(atomPredicate)
+                        .select("account_id");
+
+                // 创建一个只包含 account_id 和 1.0 的新列，使数据格式与缓存提取的完全一致
+                hitAccountsDf = filteredAccounts.withColumn(atom.getCode(), lit(1.0));
+
+                // 选中account_id这一列，再转换成类型安全的字符串数据
+                List<String> accountsList = hitAccountsDf.select("account_id").as(Encoders.STRING()).collectAsList();
+                // 将收集到的一个JavaList转换为JSON格式
+                accountsJson = gson.toJson(accountsList);
+
+                // 在转换为 JSON 之前，再次确保 DataFrame 包含的是符合精确规则的账户
+                System.out.println("Accounts filtered by sub-rule " + atom.normalized() + " to be written to RuleEvents:");
+                hitAccountsDf.show();
+
+                // 写入 RuleEvents 表
+                Dataset<Row> ruleEventDf = spark.createDataFrame(
+                        Collections.singletonList(
+                                RowFactory.create(
+                                        ruleID + "#" + atom.normalized(),
+                                        ruleExpression,
+                                        atom.getCode(),
+                                        accountsJson,
+                                        "[]",
+                                        new java.sql.Timestamp(System.currentTimeMillis())
+                                )
+                        ),
+                        new StructType(new StructField[]{
+                                new StructField("RuleID", DataTypes.StringType, true, Metadata.empty()),
+                                new StructField("RuleExpression", DataTypes.StringType, true, Metadata.empty()),
+                                new StructField("indicators", DataTypes.StringType, true, Metadata.empty()),
+                                new StructField("payer_accounts", DataTypes.StringType, true, Metadata.empty()),
+                                new StructField("payee_accounts", DataTypes.StringType, true, Metadata.empty()),
+                                new StructField("CreateTime", DataTypes.TimestampType, true, Metadata.empty())
+                        })
+                );
+                ClickhouseWriter.append(ruleEventDf, url, user, password, "RuleEvents");
+                System.out.println("子规则 " + atom.normalized() + " 的结果已成功写入 RuleEvents。");
+            }
+
+            //// 打印测试结果，方便调试
+            System.out.println("测试子规则：" + atom.normalized());
+            hitAccountsDf.show();
+
+            // 将计算结果存储到 metricMap，用于后续的最终规则计算
+            metricMap.put(atom.getCode(), hitAccountsDf);
+            // 将账户JSON存储到缓存Map中，供最后写入fraud_results表时使用
+            atomDetailsCache.put(atom.getCode(), accountsJson);
+        }
+
+        //todo 合并所有指标在一张表里：Dataset(account_id, A, B, C...)
+        Dataset<Row> combine = null;
+        for (Map.Entry<String, Dataset<Row>> entry : metricMap.entrySet()) {
+            //full outer join 确保了即使某个账户只满足部分指标，它仍然会出现在最终的合并表中。
+            combine = (combine == null ? entry.getValue() : combine.join(entry.getValue(), "account_id", "outer"));
+        }
+        //没有任何指标（空规则？）直接返回空
+        if (combine == null) {
+            System.out.println("合并数据集为空，任务完成。");
+            updateFraudTaskStatus(sqlurl, sqluser, sqlpassword, taskID, 0);
+            return spark.emptyDataFrame();
+        }
+        //缺失的话就填0
+        for (String code : codes) {
+            //用 coalesce 函数将所有指标列的 null 值替换为 0.0
+            combine = combine.withColumn(code, coalesce(col(code), lit(0.0)));
+        }
+        //// 测试combine
+        System.out.println("测试combine: ");
+        combine.show();
+        combine.count();
+
+        // todo 计算最终表达式写入 fraud_results 表
+        // 使用 Spark SQL 表达式解析复杂的 AND, OR, 括号逻辑 ===
+        String sparkSqlExpression = expression;
+
+        // 使用健壮的 Tokenizer 解析复杂的 AND, OR, 括号逻辑 ===
+        String finalSparkSqlExpression = buildFinalSparkSqlExpression(expression, codes);
+
+        System.out.println("最终过滤表达式 (Spark SQL): " + finalSparkSqlExpression);
+
+        // 4. 将最终的表达式字符串转换为 Spark Column 谓词
+        Column finalPredicate = expr(finalSparkSqlExpression);
+
+        // 首先，过滤出所有符合最终规则的行，保留所有指标列
+        Dataset<Row> finalHitsWithDetails = combine.filter(finalPredicate);
+
+        // 如果没有命中账户，直接更新任务状态并返回
+        if (finalHitsWithDetails.isEmpty()) {
+            System.out.println("最终命中账户数量：0");
+            updateFraudTaskStatus(sqlurl, sqluser, sqlpassword, taskID, 0);
+            return spark.emptyDataFrame();
+        }
+
+        // todo 定义一个UDF，用于为每一行生成一个JSON字符串
+        // UDF 能够遍历一行的所有列，并根据特定的逻辑（值是否大于 0.0），动态地生成这个复杂的 JSON 字符串
+        // UDF1的数据类型是：接受一整行数据（Row）作为输入，并返回一个 String 类型的 JSON 字符串
+        UDF1<Row, String> createDetailsJson = (UDF1<Row, String>) row -> {
+            Gson gson1 = new Gson();
+            Map<String, Object> hitDetails = new HashMap<>();
+
+            // 获取表达式中的所有原子规则
+            List<AtomConfig> allAtoms = AtomUtils.extractAtomConfigs(expression);
+
+            // 遍历每个原子规则，检查当前行是否满足条件
+            for (AtomConfig atom : allAtoms) {
+                // 获取该原子规则对应的指标值
+                double metricValue = row.getDouble(row.fieldIndex(atom.getCode()));
+
+                // 检查指标值是否满足原子规则的条件
+                boolean isHit = false;
+                switch (atom.getOp().toUpperCase()) {
+                    case "EQ":
+                    case "=":
+                        isHit = (metricValue == Double.parseDouble(String.valueOf(atom.getValue())));
+                        break;
+                    case "NEQ":
+                    case "!=":
+                        isHit = (metricValue != Double.parseDouble(String.valueOf(atom.getValue())));
+                        break;
+                    case "GT":
+                    case ">":
+                        isHit = (metricValue > Double.parseDouble(String.valueOf(atom.getValue())));
+                        break;
+                    case "LT":
+                    case "<":
+                        isHit = (metricValue < Double.parseDouble(String.valueOf(atom.getValue())));
+                        break;
+                    case "GE":
+                    case ">=":
+                        isHit = (metricValue >= Double.parseDouble(String.valueOf(atom.getValue())));
+                        break;
+                    case "LE":
+                    case "<=":
+                        isHit = (metricValue <= Double.parseDouble(String.valueOf(atom.getValue())));
+                        break;
+                }
+
+                // 如果原子规则被命中，则将该指标及其值添加到详细信息中
+                if (isHit) {
+                    hitDetails.put(atom.getCode(), metricValue);
+                }
+            }
+
+            return hitDetails.isEmpty() ? "{}" : gson1.toJson(hitDetails);
+        };
+
+        // 注册 UDF
+        spark.udf().register("createDetailsJson", createDetailsJson, DataTypes.StringType);
+
+
+        // todo struct 是 Apache Spark SQL 中的一个函数，它允许你将多列数据打包成一个新的结构体（StructType）列。
+        //  将风控规则命中的结果数据，格式化成标准化的输出，以便将其写入数据库进行持久化存储
+        // 过滤出高风险账户并生成详细信息
+        Dataset<Row> highRiskDf = combine.filter(finalPredicate)
+                .withColumn("details", callUDF("createDetailsJson", struct(col("*"))))
+                .withColumn("risk_level", lit("HIGH"))
+                .withColumn("risk_score", lit(1.0));
+
+        // 只保留高风险账户的数据，不写入低风险数据到 fraud_results
+        Dataset<Row> resultsDf = highRiskDf;
+
+        // 选择最终要写入的列
+        resultsDf = resultsDf
+                .withColumn("id", sha2(concat(col("account_id"), lit(ruleID)), 256))
+                .withColumn("task_id", lit(taskID))
+                .withColumn("create_time", current_timestamp())
+                .withColumn("rule_id", lit(ruleID))
+                .select(
+                        "id", "task_id", "create_time", "rule_id", "account_id",
+                        "risk_level", "risk_score", "details"
+                );
+
+
+        // todo 在写入前进行去重，确保 id 的唯一性
+        // 这一步非常关键，可以避免分布式环境下任务重试带来的主键冲突问题。
+        // 我们需要对 id 和 account_id 都进行去重，以确保数据的完整性。
+        resultsDf = resultsDf.dropDuplicates("id");
+
+
+        // todo 使用 MySQLWriter 写入数据
+        MySQLWriter.writer(resultsDf, sqlurl, sqluser, sqlpassword, "fraud_results");
+
+        // todo 用于提取付款账户（潜在受害人）和收款账户（可疑账户）
+        long hitCount = finalHitsWithDetails.count();
+        if (hitCount == 0) {
+            updateFraudTaskStatus(sqlurl, sqluser, sqlpassword, taskID, 0);
+            return spark.emptyDataFrame();
+        }
+
+        // 1. 获取所有命中规则的 account_id 列表（即被标记的主体账户）
+        Dataset<Row> hitAccounts = finalHitsWithDetails.select(col("account_id").alias("hit_account_id"));
+
+        // 2. 定义 "近一年" 的时间窗口
+        Column oneYearAgo = expr("current_timestamp()").minus(expr("INTERVAL 365 DAY"));
+
+        // 3. 筛选近一年内涉及这些命中账户的转账事件，并保留 hit_account_id
+        Dataset<Row> relevantTransfers = transfer
+                .filter(col("transfer_time").geq(oneYearAgo))
+                .join(
+                        hitAccounts,
+                        // 命中账户要么是付款方，要么是收款方
+                        transfer.col("payer_account_id").equalTo(hitAccounts.col("hit_account_id"))
+                                .or(transfer.col("payee_account_id").equalTo(hitAccounts.col("hit_account_id"))),
+                        "inner"
+                );
+
+        // 定义交易详情的结构
+        Column transactionDetailStruct = struct(
+                col("transfer_id").alias("transaction_id"),
+                col("amount").alias("transfer_amount"),
+                col("transfer_time").alias("transfer_time")
+        );
+
+        // 4. 提取 付款账户（潜在受害人/Victim）
+        // 逻辑：如果命中账户 (hit_account_id) 是 Payee (收款方)，那么 Payer (付款方) 是潜在受害者
+        Dataset<Row> victimPayers = relevantTransfers
+                // 过滤条件：命中账户是收款方 (payee_account_id)
+                .filter(col("payee_account_id").equalTo(col("hit_account_id")))
+                .select(
+                        col("payer_account_id").alias("account_id"),
+                        lit("PAYER_POTENTIAL_VICTIM").alias("account_role"),
+                        lit("LAST_1_YEAR").alias("time_window"),
+                        // 嵌套交易详情：明确指出该交易中被规则命中的账户ID
+                        struct(
+                                col("transfer_id").alias("transaction_id"),
+                                col("amount").alias("transfer_amount"),
+                                col("transfer_time").alias("transfer_time"),
+                                col("hit_account_id").alias("primary_hit_account_id") // 明确是命中账户 (Payee)
+                        ).alias("transaction_detail")
+                )
+                .filter(col("account_id").isNotNull().and(col("account_id").notEqual(col("hit_account_id")))); // 排除自转账
+
+
+        // 5. 提取 收款账户（可疑账户/Suspect）
+        // 逻辑：如果命中账户 (hit_account_id) 是 Payer (付款方)，那么 Payee (收款方) 是可疑目标
+        Dataset<Row> suspiciousPayees = relevantTransfers
+                // 过滤条件：命中账户是付款方 (payer_account_id)
+                .filter(col("payer_account_id").equalTo(col("hit_account_id")))
+                .select(
+                        col("payee_account_id").alias("account_id"),
+                        lit("PAYEE_SUSPICIOUS").alias("account_role"),
+                        lit("LAST_1_YEAR").alias("time_window"),
+                        // 嵌套交易详情：明确指出该交易中被规则命中的账户ID
+                        struct(
+                                col("transfer_id").alias("transaction_id"),
+                                col("amount").alias("transfer_amount"),
+                                col("transfer_time").alias("transfer_time"),
+                                col("hit_account_id").alias("primary_hit_account_id") // 明确是命中账户 (Payer)
+                        ).alias("transaction_detail")
+                )
+                .filter(col("account_id").isNotNull().and(col("account_id").notEqual(col("hit_account_id")))); // 排除自转账
+
+
+
+        // 6. 合并结果并聚合交易详情列表
+        Dataset<Row> combinedRoles = victimPayers.unionByName(suspiciousPayees);
+
+        // 核心聚合：根据 账户ID 和 角色 进行分组，将所有交易详情聚合成一个数组 (details)
+        Dataset<Row> finalAccountResults = combinedRoles
+                .groupBy(col("account_id"), col("account_role"), col("time_window"))
+                .agg(
+                        // 使用 collect_list 将所有 transaction_detail 收集到 transaction_details 数组中
+                        collect_list(col("transaction_detail")).alias("transaction_details") // 这里使用 transaction_details
+                );
+
+        //todo 更新 fraud_tasks 表的进度和结果
+        updateFraudTaskStatus(sqlurl, sqluser, sqlpassword, taskID, (int) hitCount);
+        System.out.println("检查finalHitAccounts：" + hitCount);
+
+        // 返回的 DataFrame 包含 account_id, account_role, time_window, details 四列
+        // details 是一个包含 Struct 的数组，Struct 内含 transaction_id, transfer_amount, transfer_time, target_account_id
+        return finalAccountResults;
+
+    }
+
+    // todo 提取公共方法，简化主流程
+    private void updateFraudTaskStatus(String sqlurl, String sqluser, String sqlpassword, String taskID, int resultCount) {
+        try {
+            Class.forName(MYSQL_DRIVER);
+            try (Connection conn = DriverManager.getConnection(sqlurl, sqluser, sqlpassword);
+                 PreparedStatement ps = conn.prepareStatement(
+                         "UPDATE fraud_tasks SET status = 'COMPLETED', end_time = NOW(), result_count = ? WHERE id = ?")) {
+                ps.setInt(1, resultCount);
+                ps.setString(2, taskID);
+                ps.executeUpdate();
+            }
+        } catch (ClassNotFoundException | SQLException e) {
+            System.err.println("更新 fraud_tasks 时出错: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    //TODO 构建最终的 Spark SQL 表达式。
+    //即便原始表达式中包含原子规则的比较符号和数值（如 A > 1），也能正确解析为布尔逻辑。
+    private String buildFinalSparkSqlExpression(String expression, Set<String> codes) {
+        String finalSparkSqlExpression = expression.toUpperCase();
+        Set<String> validKeywords = new HashSet<>(Arrays.asList("AND", "OR", "NOT", "(", ")"));
+        Set<String> allValidTokens = new HashSet<>(validKeywords);
+        allValidTokens.addAll(codes); // 指标代码也是有效 token
+
+        // 使用正则表达式分割，同时保留分隔符 (空格和括号)
+        List<String> tokens = Arrays.stream(finalSparkSqlExpression.split("((?<=[() ])|(?=[() ]))"))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toList());
+
+        StringBuilder builder = new StringBuilder();
+        for (String token : tokens) {
+            if (codes.contains(token)) {
+                // 发现指标代码 (A, C, etc.) -> 替换为布尔检查 (Code > 0.0)
+                builder.append("(").append(token).append(" > 0.0)");
+                builder.append(" ");
+            } else if (validKeywords.contains(token)) {
+                // 发现布尔操作符或括号 (AND, OR, (, )) -> 直接添加
+                builder.append(token);
+                builder.append(" ");
+            }
+            // 任何其他 token (如 >、<、1、50000) 都会被忽略，从而修正了类型错误。
+        }
+
+        // 清理最终表达式并返回
+        return builder.toString().replaceAll("\\s+", " ").trim();
+    }
+
+    // todo 将原子规则 (AtomConfig) 转换为针对 metricValue 列的 Spark Column 谓词。这是解决 UNRESOLVED_COLUMN 异常的关键修复。
+    private Column toAtomicPredicate(AtomConfig atom, Column metricValueCol) {
+        String operator = atom.getOp().toUpperCase();
+        double value = 0.0;
+        try {
+            value = Double.parseDouble(String.valueOf(atom.getValue()));
+        } catch (NumberFormatException e) {
+            System.err.println("无法解析原子规则值: " + atom.getValue() + ". 忽略该规则。");
+            return lit(false); // 如果值无效，该谓词总是返回 false
+        }
+
+        switch (operator) {
+            case "EQ":
+            case "=":
+                return metricValueCol.equalTo(lit(value));
+            case "NEQ":
+            case "!=":
+                return metricValueCol.notEqual(lit(value));
+            case "GT":
+            case ">":
+                return metricValueCol.gt(lit(value));
+            case "LT":
+            case "<":
+                return metricValueCol.lt(lit(value));
+            case "GE":
+            case ">=":
+                return metricValueCol.geq(lit(value));
+            case "LE":
+            case "<=":
+                return metricValueCol.leq(lit(value));
+            default:
+                throw new IllegalArgumentException("Unsupported operator in atomic rule: " + operator);
+        }
+    }
+
+    //todo 自定义一个 toPredicate 函数来处理扁平化的条件
+    private Column toPredicate(String field, String operator, String value) {
+        Column column = col(field);
+        try {
+            switch (operator.toUpperCase()) {
+                case "EQ":
+                case "=":
+                    return column.equalTo(lit(value));
+                case "NEQ":
+                case "!=":
+                    return column.notEqual(lit(value));
+                case "GT":
+                case ">":
+                    return column.gt(lit(Double.parseDouble(value)));
+                case "LT":
+                case "<":
+                    return column.lt(lit(Double.parseDouble(value)));
+                case "GE":
+                case ">=":
+                    return column.geq(lit(Double.parseDouble(value)));
+                case "LE":
+                case "<=":
+                    return column.leq(lit(Double.parseDouble(value)));
+                default:
+                    throw new IllegalArgumentException("Unsupported operator: " + operator);
+            }
+        } catch (Exception e) {
+            throw new IllegalArgumentException("无法将值 " + value + " 用于运算符 " + operator + "： " + e.getMessage());
+        }
+    }
+}

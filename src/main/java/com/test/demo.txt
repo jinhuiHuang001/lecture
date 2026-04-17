@@ -1,0 +1,125 @@
+package RunAPP;
+
+import Config.MetricConfig;
+import Config.RuleConfig;
+import Config.RuleConfigTransfer;
+import repo.ResultsWriter;
+import Rules.*;
+import Util.SparkSessionBuilder;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import loader.DataLoader;
+import org.apache.spark.sql.Column;
+import org.apache.spark.sql.Dataset;
+import org.apache.spark.sql.Row;
+import org.apache.spark.sql.SparkSession;
+
+import java.util.*;
+import java.util.stream.Collectors;
+
+import static org.apache.spark.sql.functions.*;
+
+//todo 程序的入口
+public class Main {
+
+    private static Rule resolveRuleByType(String type) {
+        // 可换成 Map 注册表；这里为简洁直接 switch
+        switch (type) {
+            case "A": return new RuleA();
+            case "B": return new RuleB();
+            default:
+                throw new IllegalArgumentException("Unknown metric type: " + type);
+        }
+    }
+
+    public static void main(String[] args) {
+        if (args.length < 1) {
+            System.err.println("Usage: spark-submit ... '<json-config-string>'");
+            System.exit(1);
+        }
+        //解析字符串参数
+        String json = args[0];
+        RuleConfig ruleConfig = RuleConfigTransfer.parseJSON(json);
+
+        //加载spark
+        SparkSession spark = SparkSessionBuilder.build("Test"+ruleConfig.getTaskID());
+
+        try{
+            //加载两张表的数据
+            Dataset<Row> login = DataLoader.loadLogin(spark,ruleConfig);
+            Dataset<Row> transfer = DataLoader.loadTransactions(spark,ruleConfig);
+
+            //动态计算指标，key是指标名称：rule，V是计算出指标的结果：result
+            // metricResults : {"A": Dataset(account_id, A) , "B": Dataset(account_id, B)}
+            Map<String,Dataset<Row>> metricResults = new LinkedHashMap<>();
+            for(MetricConfig metric : ruleConfig.getMetrics()){
+                Rule rule = resolveRuleByType(metric.getType() != null ? metric.getType() : metric.getName());
+                Dataset<Row> result = rule.execute(login,transfer,metric);
+                metricResults.put(metric.getName(), result);
+
+            }
+
+            //合并指标结果
+            Dataset<Row> combine = null;
+            for(Map.Entry<String, Dataset<Row>> entry : metricResults.entrySet()){
+                //todo 测试
+                System.out.println("Metric: " + entry.getKey());
+                entry.getValue().show();
+
+                //如果指标为空的话，就返回V：计算出的指标的结果；如果不为空，所有指标按照"account_id"进行关联
+                combine = (combine == null) ? entry.getValue() : combine.join(entry.getValue(),"account_id","outer");
+            }
+
+            //考虑没有指标的情况
+            if(combine == null){
+                System.out.println("没有指标");
+                spark.stop();
+                return;
+            }
+            //todo 测试
+            System.out.println("combine的测试结果为：");
+            combine.show();
+
+            //将丢失的指标列填充0，确保下面的可以执行
+            List<String> metricCols = new ArrayList<>(metricResults.keySet());
+            for(String metricName : metricCols){
+                combine = combine.withColumn(
+                        metricName,
+                        trim(col(metricName))       // 去掉前后空格
+                );
+                // 如果是 null，填充 0
+                combine = combine.na().fill(0, new String[]{metricName});
+            }
+
+            //规则表达解析并过滤
+            Column predicate = RuleExpression.toPredicate(ruleConfig.getRuleExpression(), new HashSet<>(metricCols));
+            //应用过滤
+            Dataset<Row> filter = combine.filter(predicate);
+
+            //todo 测试
+            System.out.println("filter的测试结果为：");
+            filter.show();
+
+            //加数据并写Clickhouse
+            Dataset<Row> resultDB = filter
+                    .withColumn("task_id",lit(ruleConfig.getTaskID()))
+                    .withColumn("run_time",current_timestamp())
+                    .withColumn("rules_applied",lit(ruleConfig.getRuleExpression()))
+                    .groupBy("task_id","run_time","rules_applied")
+                    .agg(
+                            to_json(collect_list(col("account_id"))).as("payer_accounts")
+                            //to_json(collect_list(col("payee_account_id"))).as("payee_account")
+                    );
+//                    .withColumn("payer_accounts",to_json(collect_list(col("account_id"))))
+//                    .withColumn("payee_accounts",to_json(collect_list(col("account_id"))))
+//                    .select("task_id","run_time","rules_applied","payer_accounts","payee_accounts");
+
+            ResultsWriter.Writer(resultDB, ruleConfig.getClickhouseUrl(), ruleConfig.getClickhouseUser(), ruleConfig.getClickhousePassword());
+
+            System.out.println("任务完成，任务ID为："+ruleConfig.getTaskID());
+
+        }finally {
+            spark.stop();
+        }
+
+    }
+}
